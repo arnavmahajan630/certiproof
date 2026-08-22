@@ -1,0 +1,56 @@
+# --- Node (gateway, frontend) ---
+node_modules/
+npm-debug.log*
+.npm/
+dist/
+.vite/
+
+# --- Python (ml-worker) ---
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+
+# --- Secrets / local env ---
+.env
+.env.local
+!.env.example
+
+# --- Gateway runtime state (regenerated, not source) ---
+gateway/data/*.db
+gateway/data/*.db-shm
+gateway/data/*.db-wal
+gateway/data/scorecards/
+
+# --- ML-Worker runtime/generated artifacts ---
+# zone2_weights.pt and zone2.onnx ARE committed (small, deterministic training
+# output, needed for the app to run without retraining) -- everything else
+# under app/models/ is regenerated automatically at container/process startup
+# or by scripts/*, so it's ignored:
+ml-worker/app/models/zone2_circuit/
+ml-worker/app/models/proofs/
+ml-worker/app/models/zone2_training_loss.png
+ml-worker/.smoke/
+ml-worker/.test_proofs/
+ml-worker/smoke_test_artifacts/
+
+# Hugging Face / EZKL local caches, if ever pointed at an in-repo path
+.cache/
+.ezkl/
+
+# --- Test run outputs (ephemeral, timestamped) ---
+scripts/results_*_test/
+
+# --- Docker ---
+*.pid
+
+# --- OS / editor cruft ---
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.idea/

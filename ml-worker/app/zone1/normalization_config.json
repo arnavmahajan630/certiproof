@@ -1,0 +1,4 @@
+{
+  "method": "sigmoid",
+  "temperature": 1.0
+}

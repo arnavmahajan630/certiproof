@@ -1,0 +1,13 @@
+{
+  "batch_id": "batch_40d8b257-1fcc-415f-a7c7-4454ba451cd3",
+  "clean": {
+    "evaluation_id": "eval_b2bb020a-561a-49ca-b043-d5add5058de0",
+    "final_score": 68.1951904296875,
+    "note": "untouched, verifies clean"
+  },
+  "tampered": {
+    "evaluation_id": "eval_c5968649-db3c-4ea8-98b0-d0c5976073e1",
+    "original_final_score": 57.689208984375,
+    "note": "witness-substitution vector: criterion_scores_json fabricated after proving; proof itself still structurally valid, witness_hash check catches it"
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "papers": [
+    {
+      "paper_id": "biology_photosynthesis",
+      "title": "Biology — Q3: Explain the process of photosynthesis.",
+      "question_text": "Explain, in your own words, how photosynthesis works. Mention what goes in, what comes out, and where in the cell it happens.",
+      "criteria": [
+        { "criterion_text": "Mentions sunlight as the energy source", "weight": 1.0 },
+        { "criterion_text": "Mentions water and carbon dioxide as inputs", "weight": 1.0 },
+        { "criterion_text": "Mentions glucose and oxygen as outputs", "weight": 1.0 },
+        { "criterion_text": "Mentions chlorophyll or the chloroplast as the site of the reaction", "weight": 0.5 }
+      ]
+    },
+    {
+      "paper_id": "history_french_revolution",
+      "title": "History — Q5: What caused the French Revolution?",
+      "question_text": "Describe the main causes that led to the outbreak of the French Revolution in 1789.",
+      "criteria": [
+        { "criterion_text": "Mentions economic hardship, debt, or food scarcity", "weight": 1.0 },
+        { "criterion_text": "Mentions social inequality between the estates", "weight": 1.0 },
+        { "criterion_text": "Mentions the influence of Enlightenment ideas", "weight": 0.75 },
+        { "criterion_text": "Mentions the weak leadership of Louis XVI or the monarchy", "weight": 0.5 }
+      ]
+    },
+    {
+      "paper_id": "physics_newtons_laws",
+      "title": "Physics — Q2: State Newton's three laws of motion.",
+      "question_text": "State Newton's three laws of motion and briefly explain what each one means.",
+      "criteria": [
+        { "criterion_text": "Correctly states the first law (inertia)", "weight": 1.0 },
+        { "criterion_text": "Correctly states the second law (F = ma)", "weight": 1.0 },
+        { "criterion_text": "Correctly states the third law (action-reaction pairs)", "weight": 1.0 }
+      ]
+    }
+  ]
+}
