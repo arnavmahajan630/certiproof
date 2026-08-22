@@ -1,69 +1,82 @@
 # CertiProof
 
-## Docker (recommended — cross-platform, one command)
+**CertiProof proves that a specific AI-generated exam score was produced by a specific certified model, on a specific candidate's exact answer, using a specific rubric — and lets anyone check that claim from public data alone, without seeing the raw answer text or the model's internals.**
+
+It's a two-zone grading pipeline (real semantic matching off-circuit, a small aggregator proven on-circuit via a zero-knowledge SNARK) backed by a second, independent commitment that closes a gap the ZK proof alone can't: a proof can only attest to consistency with whatever input it's given, not to that input's *provenance*. CertiProof binds both.
+
+## What's actually proven — and what isn't
+
+| Claim | Mechanism | Covers |
+|---|---|---|
+| "This final score is exactly what you get from running the certified aggregator on these exact per-criterion scores and weights" | EZKL zero-knowledge proof, `criterion_scores`/`rubric_weights`/`final_score` as public inputs | The math. Tamper with any of these after the fact and the proof no longer matches. |
+| "Those per-criterion scores are the genuine, unaltered output of the real semantic-matching step on the real answer" | `witness_hash` — committed to an append-only, hash-linked audit chain the instant Zone 1 finishes, *before* proving even starts | The provenance. A proof alone can't distinguish genuine scores from a compromised proving step's fabricated-but-internally-consistent ones; this closes that gap. |
+
+Both checks run at verification time; both have to pass. This two-part split — not one bigger proof — is the actual design decision here, and it's deliberate: current ZK tooling can't put a ~278M-parameter semantic model inside a provable circuit at reasonable cost, so the real judgment happens off-circuit (reproducible, not proven) and only the aggregation is proven. See `docs/judge_qa_prep.md` for the fuller reasoning.
+
+**Explicitly not covered, by design, not oversight:** whether the semantic judgment itself was *correct* (Zone 1 is an off-the-shelf, unfine-tuned reranker — reproducible, not a proof of grading accuracy), and whether an OCR'd answer sheet was genuinely transcribed by the claimed model (that path is a disclosed convenience feature, trusted at the same level a typed answer already is — see the Q&A in `docs/judge_qa_prep.md`).
+
+## Architecture
+
+```
+                    ┌──────────────────────┐
+  Browser ──REST──▶ │  Gateway (Express)    │ ── system of record ──▶ SQLite
+(React/Vite,        │  batches · submissions│      (batches, submissions,
+ nginx in Docker)   │  evaluations · audit  │       evaluations, overrides,
+                     └──────────┬───────────┘       audit_chain — see
+                                │ HTTP                gateway/src/db/schema.sql)
+                                ▼
+                     ┌──────────────────────┐
+                     │  ML-Worker (FastAPI)  │
+                     │  Zone 1: bge-reranker │  semantic matching, off-circuit
+                     │  Zone 2: MLP + EZKL   │  aggregation, on-circuit (proven)
+                     │  Gemini OCR (optional)│  answer-sheet transcription
+                     └──────────────────────┘
+```
+
+Node owns state and the audit trail's timing guarantees; Python owns computation and is stateless with respect to what happened in what order. Full request/response shapes: `docs/api_contract.md`.
+
+**End-to-end flow:** Teacher certifies a rubric (hashes rubric + both zones' model identity, locked before any submission exists) → Student submits an answer (or a Teacher uploads a scanned sheet, transcribed via Gemini) and gets an `input_hash` receipt immediately → Zone 1 scores each criterion → Gateway commits `witness_hash` *before* calling Zone 2 → Zone 2 aggregates and EZKL proves it → a scorecard PDF (QR-coded) is generated → anyone — the student, an auditor, a re-uploaded scorecard — can independently `/verify` the whole chain.
+
+## Quick start (Docker — recommended, cross-platform)
 
 ```bash
 cp .env.example .env      # fill in GEMINI_API_KEY if you want live OCR transcription
 docker compose up -d
 ```
 
-Brings up all three services, networked by Docker Compose's built-in DNS (`ml-worker`,
-`gateway`, `frontend` resolve to each other by service name — see `docker-compose.yml`
-and `frontend/nginx.conf`), on the same ports as local dev:
+| Service | URL |
+|---|---|
+| Frontend (Teacher / Student / Auditor views) | http://localhost:5173 |
+| Gateway API | http://localhost:4000 |
+| ML-Worker API | http://localhost:8001 |
 
-- Frontend: `http://localhost:5173`
-- Gateway: `http://localhost:4000`
-- ML-Worker: `http://localhost:8001`
-
-First `up` takes a few minutes: the ml-worker image build installs torch/EZKL/etc,
-then first *container startup* downloads `BAAI/bge-reranker-base` (~1.1GB) from
-Hugging Face and builds the EZKL circuit (compile → calibrate → SRS → trusted setup).
-Both are cached into named volumes (`hf_cache`, `ezkl_cache`, `ml_worker_circuit`) —
-every restart after that is fast (~15s), confirmed by actually stopping/restarting
-the stack and checking neither the model nor the circuit re-downloads/re-builds.
-`gateway`'s `depends_on: condition: service_healthy` means it won't start accepting
-traffic until `ml-worker`'s `/health` reports ready; `frontend` waits on `gateway` the
-same way — `docker compose up` without `-d` will visibly block in the right order.
+First `up` takes a few minutes — the ml-worker image build installs torch/EZKL/etc, then first *container startup* downloads `BAAI/bge-reranker-base` (~1.1GB) and builds the EZKL circuit (compile → calibrate → SRS → trusted setup). Both are cached (`hf_cache`, `ezkl_cache` volumes); every restart after that is fast (~15s). `depends_on: condition: service_healthy` means `docker compose up` (without `-d`) visibly blocks in the right startup order — ml-worker, then gateway, then frontend.
 
 ```bash
 docker compose logs -f ml-worker   # watch first-run model download / circuit build
-docker compose ps                  # check health status of all three
-docker compose down                # stop (add -v to also wipe the named volumes/DB)
+docker compose ps                  # health status of all three
+docker compose down                # stop (add -v to also wipe cache volumes)
 ```
 
-Tested end-to-end on this machine: full certify → submit → prove → verify flow
-through the dockerized stack (via the frontend's nginx proxy, exactly as a browser
-would hit it), plus a stop/restart to confirm volume persistence of the DB, the
-EZKL circuit, and the downloaded model.
+<details>
+<summary><strong>Cross-platform & permissions notes</strong> — read if something's not building/writable</summary>
 
-**Cross-platform note:** images are built from `python:3.12-slim` and `node:20-slim`
-(both official multi-arch bases covering linux/amd64 and linux/arm64, i.e. Apple
-Silicon under Docker Desktop). `torch`/`onnx`/`onnxruntime`/`ezkl` all publish
-prebuilt wheels for both; `better-sqlite3` ships prebuilt binaries for both too. Each
-image also includes a source-build fallback (`build-essential`, plus `python3` in the
-gateway image for node-gyp) in case a platform-specific wheel/prebuild is ever
-unavailable — untested on arm64 specifically since this machine is x86_64, so if a
-build ever falls through to compiling from source there, it'll be slower but should
-still complete rather than fail outright.
+**Multi-arch:** images build from `python:3.12-slim` and `node:20-slim` (official multi-arch bases: linux/amd64 and linux/arm64, i.e. Apple Silicon under Docker Desktop). `torch`/`onnx`/`onnxruntime`/`ezkl` all publish prebuilt wheels for both; `better-sqlite3` ships prebuilt binaries for both. Each image also includes a source-build fallback (`build-essential`, plus `python3` in the gateway image for node-gyp) in case a platform wheel is ever unavailable — untested on arm64 specifically (this machine is x86_64), so a source-build fallback there would be slower but should still complete.
 
-**Both containers run as a non-root user at uid/gid 1000** (`node:20-slim`'s
-built-in `node` user for the gateway; a created `appuser` for ml-worker), not root —
-`ml-worker/app/models/{zone2_circuit,proofs}` and `gateway/data` are bind-mounted
-from the host (not named volumes) specifically so `scripts/tamper_suite.sh` and
-`seed_demo_data.sh` can edit the proof files and SQLite DB directly by host path,
-exactly as they do against local dev; a root-owned container process would leave
-those files unwritable from the host afterward. 1000 is the common first-user id on
-Linux and macOS — if your host user's `id -u` is different, rebuild with
-`docker compose build --build-arg APP_UID=$(id -u) --build-arg APP_GID=$(id -g) ml-worker`
-(the gateway image reuses `node:20-slim`'s fixed uid 1000 and isn't build-arg
-configurable — on a mismatched host, `gateway/data` will need a one-time
-`sudo chown -R $(id -u):$(id -g) gateway/data` instead).
+**Non-root, uid 1000:** both containers run as a non-root user at uid/gid 1000 (`node:20-slim`'s built-in `node` user for the gateway; a created `appuser` for ml-worker) — not root. `ml-worker/app/models/{zone2_circuit,proofs}` and `gateway/data` are *bind-mounted* from the host (not named volumes), specifically so `scripts/tamper_suite.sh` and `seed_demo_data.sh` can edit the proof files and SQLite DB directly by host path, exactly as they do against local dev. A root-owned container process would leave those files unwritable from the host afterward. 1000 is the common first-user id on Linux and macOS — if your host user's `id -u` is different, rebuild with:
+```bash
+docker compose build --build-arg APP_UID=$(id -u) --build-arg APP_GID=$(id -g) ml-worker
+```
+(the gateway image reuses `node:20-slim`'s fixed uid 1000 and isn't build-arg configurable — on a mismatched host, run `sudo chown -R $(id -u):$(id -g) gateway/data` once instead.)
+
+</details>
 
 ## Local dev (no Docker)
 
-Three independent services, no shared root `package.json` / workspace. Run each from its own directory.
+Three independent services, no shared root `package.json` / workspace.
 
-### 1. ML-Worker (FastAPI, Python)
+<details>
+<summary><strong>1. ML-Worker</strong> (FastAPI, Python)</summary>
 
 ```bash
 cd ml-worker
@@ -73,14 +86,15 @@ cp .env.example .env   # fill in GEMINI_API_KEY if you want live OCR transcripti
 uvicorn app.main:app --port 8001
 ```
 
-First startup downloads `BAAI/bge-reranker-base` (~278M params) from Hugging Face and builds the EZKL circuit for Zone 2 (settings → calibrate → compile → SRS → trusted setup) — this can take a couple of minutes the first time; both are cached afterward. Confirm it's ready:
+First startup downloads `BAAI/bge-reranker-base` and builds the EZKL circuit — a couple of minutes the first time, cached afterward.
 
 ```bash
-curl http://127.0.0.1:8001/health
-# {"status":"ok","circuit_ready":true}
+curl http://127.0.0.1:8001/health   # {"status":"ok","circuit_ready":true}
 ```
+</details>
 
-### 2. Gateway (Express, Node)
+<details>
+<summary><strong>2. Gateway</strong> (Express, Node)</summary>
 
 ```bash
 cd gateway
@@ -89,9 +103,11 @@ cp .env.example .env   # ML_WORKER_URL defaults to http://127.0.0.1:8001
 npm start
 ```
 
-Owns `data/certiproof.db` (SQLite) — the system of record for batches, submissions, evaluations, overrides, and the audit chain. The ML-Worker must already be running; the Gateway calls it over HTTP for every scoring/proving step.
+Owns `data/certiproof.db` (SQLite) — batches, submissions, evaluations, overrides, audit chain. The ML-Worker must already be running.
+</details>
 
-### 3. Frontend (React + Vite)
+<details>
+<summary><strong>3. Frontend</strong> (React + Vite)</summary>
 
 ```bash
 cd frontend
@@ -99,43 +115,60 @@ npm install
 npm run dev
 ```
 
-Opens on `http://localhost:5173`, proxies `/api/*` to the Gateway (`http://127.0.0.1:4000` by default — see `vite.config.js`).
+Opens on `http://localhost:5173`, proxies `/api/*` to the Gateway (see `vite.config.js`).
+</details>
 
-## Demo data & test fixtures
+Start order matters here (Docker handles it automatically via healthchecks): **ML-Worker → Gateway → Frontend.** The Gateway fails evaluation *calls*, not startup, if the ML-Worker isn't reachable yet.
+
+## Project structure
+
+```
+certiproof/
+├── gateway/          Express + SQLite — system of record, audit chain, scorecard PDF/QR
+├── ml-worker/         FastAPI — Zone 1 (reranker), Zone 2 (MLP + EZKL circuit), Gemini OCR
+├── frontend/          React + Vite — Teacher / Student / Auditor views
+├── docs/
+│   ├── api_contract.md      full request/response contract between all three services
+│   ├── demo_script.md       the seven-act demo walkthrough
+│   └── judge_qa_prep.md     the two answers worth memorizing + all ten tamper vectors
+└── scripts/            demo data, test fixtures, and the tamper suite — see below
+```
+
+## Demo data, test fixtures & the tamper suite
 
 ```bash
 cd scripts
-./seed_demo_data.sh   # builds one clean + one tampered evaluation, writes fixtures/demo_records.json
-./tamper_suite.sh     # scripted run of all 10 tamper vectors against the live system
+./seed_demo_data.sh                 # one clean + one deliberately-tampered evaluation
+./tamper_suite.sh                   # all 10 tamper vectors, scripted, against the live system
+python3 run_fixture_tests.py        # 15 (paper × answer-quality) fixtures through the real pipeline
 ```
 
-`seed_demo_data.sh` builds the two pre-cached records (one clean, one deliberately
-tampered via the witness-substitution vector) the Break-It act (`docs/demo_script.md`)
-uses, so that act doesn't depend on live proving during the actual demo — the
-tampered record shows exactly `proof_validity: true, witness_hash: false`, the
-project's core claim in one API response.
+Works against either Docker or local dev — these just talk to whatever's listening on `:4000`/`:8001`.
 
-`fixtures/papers.json` + `fixtures/answers.json` define 3 rubrics ("papers") x 5
-answer scenarios each (excellent / partial / off-topic / minimal / verbose-padding)
-— 15 total. `generate_test_sheets.py` renders each as a simulated scanned answer
-sheet (handwriting-style font on lined paper) into `fixtures/sheets/`, for testing
-the Teacher OCR-upload flow without needing real handwriting yet:
+- **`seed_demo_data.sh`** builds the two pre-cached records the demo's Break-It act uses, so that act doesn't depend on live proving on stage. The tampered one shows exactly `proof_validity: true, witness_hash: false` — the project's core claim, in one API response.
+- **`tamper_suite.sh`** exercises every row in the table below against the running system and asserts `/verify` catches each one, then restores state.
+- **`fixtures/papers.json`** + **`answers.json`** define 3 rubrics × 5 answer-quality scenarios (excellent / partial / off-topic / minimal / verbose-padding) — 15 cases, used by `run_fixture_tests.py` to check both correctness (`/verify` passes) and scoring quality (does `excellent` actually outscore `off_topic`?). `generate_test_sheets.py` renders each as a simulated scanned answer sheet for testing the OCR-upload flow without real handwriting; drop real handwritten photos into `fixtures/sheets/` to test with the genuine article instead — the upload flow doesn't care which.
+- **`calibrate_zone1_temperature.py`** — evidence-based tool for recalibrating Zone 1's score normalization against the fixture set, rather than guessing.
 
-```bash
-cd scripts && source ../ml-worker/.venv/bin/activate && python3 generate_test_sheets.py
-```
+### The ten tamper vectors `tamper_suite.sh` checks
 
-Drop real handwritten photos into `fixtures/sheets/` alongside them (or use them in
-place of the generated ones) to test with genuine handwriting — the upload flow
-doesn't care which. `fixtures/sheets/manifest.json` maps each image to its paper,
-scenario, and ground-truth answer text, so OCR output can be sanity-checked against
-what was actually written.
+| # | Vector | Caught by |
+|---|---|---|
+| 1 | Zone 2 model/circuit swapped after certification | `zone2_model_hash` mismatch |
+| 2 | Zone 1 model/config swapped after certification | `zone1_model_hash` mismatch |
+| 3 | Answer altered after submission | `input_hash` mismatch |
+| 4 | Recorded final score edited in the DB | proof's embedded public output no longer matches |
+| 5 | Stored criterion scores edited after proving | proof's embedded public inputs no longer match |
+| 6 | **Criterion scores fabricated at the proving step itself** | proof verifies structurally fine, but the independently-committed `witness_hash` doesn't match — *the one to lead with; this is what the two-part design is for* |
+| 7 | Proof artifact corrupted/forged | EZKL verifier rejects outright |
+| 8 | Historical audit-chain row edited | hash-link verification finds the first broken link |
+| 9 | Evaluation re-associated with a different (also validly certified) batch | `rubric_binding` check — the proven rubric weights don't match the batch it's now linked to |
+| 10 | Scorecard PDF edited after issuance | re-uploaded file's SHA-256 no longer matches `scorecard_hash` recorded at generation time |
 
-### Start order (local dev only — Docker handles this automatically via `depends_on`/healthchecks)
+Full one-line-each version with more context: `docs/judge_qa_prep.md`.
 
-ML-Worker → Gateway → Frontend. The Gateway will fail evaluation calls (not startup) if the ML-Worker isn't reachable yet.
+## Further reading
 
-## Demo scripts & fixtures — works against either Docker or local dev
-
-`scripts/*.sh` and `scripts/*.py` talk to whatever's listening on `:4000`/`:8001` —
-they don't care whether that's the Docker stack or locally-run processes.
+- **`docs/api_contract.md`** — the exact contract every route is built against; update this first if either service needs to deviate.
+- **`docs/demo_script.md`** — the seven-act walkthrough (certify → submit → prove → OCR/scorecard → break-it → override → close).
+- **`docs/judge_qa_prep.md`** — the two Q&A answers worth having word-for-word, India-context/regulatory grounding, and the tamper-vector table above with full reasoning.
