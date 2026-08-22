@@ -1,12 +1,12 @@
 {
-  "batch_id": "batch_40d8b257-1fcc-415f-a7c7-4454ba451cd3",
+  "batch_id": "batch_8d80d286-f8c8-4294-8985-20dc7d99243a",
   "clean": {
-    "evaluation_id": "eval_b2bb020a-561a-49ca-b043-d5add5058de0",
+    "evaluation_id": "eval_aeec446e-d505-4f24-9764-95c9f22d2fe2",
     "final_score": 68.1951904296875,
     "note": "untouched, verifies clean"
   },
   "tampered": {
-    "evaluation_id": "eval_c5968649-db3c-4ea8-98b0-d0c5976073e1",
+    "evaluation_id": "eval_3878efc7-14f0-4903-b764-85733e71e3b3",
     "original_final_score": 57.689208984375,
     "note": "witness-substitution vector: criterion_scores_json fabricated after proving; proof itself still structurally valid, witness_hash check catches it"
   }

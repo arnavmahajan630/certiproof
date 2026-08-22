@@ -26,8 +26,13 @@ async function submitAndEvaluate({ batchId, studentId, answerText, inputSource, 
   ).run(submissionId, batchId, studentId, answerText, inputHash, inputSource, answerSheetHash || null, submittedAt);
   auditChain.append("submit", submissionId, inputHash);
 
-  // Step 2: Zone 1 scoring.
-  const criteria = rubric.criteria.map((c) => ({ criterion_text: c.criterion_text, weight: c.weight }));
+  // Step 2: Zone 1 scoring. reference_answer is optional -- Zone1Scorer.score() falls
+  // back to criterion_text when it's absent, so rubrics without it are unaffected.
+  const criteria = rubric.criteria.map((c) => ({
+    criterion_text: c.criterion_text,
+    weight: c.weight,
+    reference_answer: c.reference_answer || null,
+  }));
   const { raw: zone1Raw, parsed: zone1Parsed } = await ml.zone1Score(answerText, criteria);
 
   // Step 3: witness_hash committed BEFORE Zone 2 / proving — exact raw JSON string bytes.
