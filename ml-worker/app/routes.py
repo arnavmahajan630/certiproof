@@ -20,6 +20,7 @@ os.makedirs(PROOF_DIR, exist_ok=True)
 class Criterion(BaseModel):
     criterion_text: str
     weight: float
+    reference_answer: str | None = None
 
 
 class Zone1Request(BaseModel):

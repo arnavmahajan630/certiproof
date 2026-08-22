@@ -3,7 +3,7 @@
 ## ML-Worker (FastAPI, stateless, no DB access)
 
 ### `POST /zone1/score`
-Request: `{ "answer_text": str, "criteria": [{"criterion_text": str, "weight": float}, ...] }` (1-10 criteria)
+Request: `{ "answer_text": str, "criteria": [{"criterion_text": str, "weight": float, "reference_answer": str|null}, ...] }` (1-10 criteria). `reference_answer` is optional — when present, Zone 1 scores `(answer_text, reference_answer)` instead of `(answer_text, criterion_text)`, which discriminates on the specific correct claim rather than shared topic vocabulary (see `plan/hi-fancy-rain.md`, "Scoring Quality" plan). Omitting it falls back to the original criterion-phrase comparison unchanged.
 Response: `{ "criterion_scores": [float, ...10], "rubric_weights": [float, ...10] }` — padded to `MAX_CRITERIA=10` with zero-score/zero-weight slots. Order preserved; padding at the end.
 
 ### `POST /zone2/evaluate`

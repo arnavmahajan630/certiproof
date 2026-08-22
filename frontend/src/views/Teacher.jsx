@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { api } from "../api/client.js";
 
-const emptyCriterion = () => ({ criterion_text: "", weight: 1 });
+const emptyCriterion = () => ({ criterion_text: "", weight: 1, reference_answer: "" });
 
 export default function Teacher() {
   const [teacherId, setTeacherId] = useState("ms_kamble");
@@ -27,10 +27,14 @@ export default function Teacher() {
     setCertifying(true);
     setCertifyError(null);
     try {
-      const result = await api.certifyBatch(
-        { rubric: { criteria: criteria.filter((c) => c.criterion_text.trim()) } },
-        teacherId
-      );
+      const cleanCriteria = criteria
+        .filter((c) => c.criterion_text.trim())
+        .map((c) => ({
+          criterion_text: c.criterion_text,
+          weight: c.weight,
+          ...(c.reference_answer?.trim() ? { reference_answer: c.reference_answer.trim() } : {}),
+        }));
+      const result = await api.certifyBatch({ rubric: { criteria: cleanCriteria } }, teacherId);
       setCertifyResult(result);
       setBatchId(result.batch_id || result.batchId || "");
     } catch (err) {
@@ -70,32 +74,41 @@ export default function Teacher() {
         <input type="text" value={teacherId} onChange={(e) => setTeacherId(e.target.value)} />
         <form onSubmit={certify}>
           {criteria.map((c, i) => (
-            <div className="criterion-row" key={i}>
-              <div>
-                <label>Criterion {i + 1}</label>
-                <input
-                  type="text"
-                  value={c.criterion_text}
-                  onChange={(e) => updateCriterion(i, "criterion_text", e.target.value)}
-                  placeholder="e.g. Mentions oxygen as a byproduct"
-                />
+            <div key={i} style={{ borderTop: i > 0 ? "1px solid var(--line)" : "none", paddingTop: i > 0 ? "0.5rem" : 0, marginTop: i > 0 ? "0.5rem" : 0 }}>
+              <div className="criterion-row">
+                <div>
+                  <label>Criterion {i + 1}</label>
+                  <input
+                    type="text"
+                    value={c.criterion_text}
+                    onChange={(e) => updateCriterion(i, "criterion_text", e.target.value)}
+                    placeholder="e.g. Mentions oxygen as a byproduct"
+                  />
+                </div>
+                <div>
+                  <label>Weight</label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    value={c.weight}
+                    onChange={(e) => updateCriterion(i, "weight", parseFloat(e.target.value))}
+                  />
+                </div>
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => setCriteria((cs) => cs.filter((_, idx) => idx !== i))}
+                >
+                  Remove
+                </button>
               </div>
-              <div>
-                <label>Weight</label>
-                <input
-                  type="number"
-                  step="0.1"
-                  value={c.weight}
-                  onChange={(e) => updateCriterion(i, "weight", parseFloat(e.target.value))}
-                />
-              </div>
-              <button
-                type="button"
-                className="secondary"
-                onClick={() => setCriteria((cs) => cs.filter((_, idx) => idx !== i))}
-              >
-                Remove
-              </button>
+              <label>Reference answer (optional, recommended)</label>
+              <textarea
+                value={c.reference_answer || ""}
+                onChange={(e) => updateCriterion(i, "reference_answer", e.target.value)}
+                placeholder="A concrete correct answer for this criterion. Scoring against this instead of the short criterion phrase above is much better at telling a genuinely correct answer apart from one that's merely on-topic (e.g. a photosynthesis question won't be fooled by a well-written respiration answer that happens to mention the same keywords)."
+                style={{ minHeight: "50px" }}
+              />
             </div>
           ))}
           <button type="button" className="secondary" onClick={() => setCriteria((c) => [...c, emptyCriterion()])}>
