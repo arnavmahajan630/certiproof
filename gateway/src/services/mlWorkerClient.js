@@ -71,6 +71,17 @@ async function ezklVerify(proofPath) {
   return JSON.parse(raw);
 }
 
+// Eval 1.5: independently recompute Poseidon(criterion_scores ++ rubric_weights)
+// from arbitrary (typically DB-stored) values, for the new poseidon_commitment check.
+async function ezklRecomputeCommitment(criterionScores, rubricWeights, tag) {
+  const raw = await postRaw("/ezkl/recompute-commitment", {
+    criterion_scores: criterionScores,
+    rubric_weights: rubricWeights,
+    tag,
+  });
+  return JSON.parse(raw);
+}
+
 async function zone1ModelHash() {
   return getJson("/zone1/model-hash");
 }
@@ -102,6 +113,7 @@ module.exports = {
   zone2Evaluate,
   ezklProve,
   ezklVerify,
+  ezklRecomputeCommitment,
   zone1ModelHash,
   zone2ModelHash,
   ocrTranscribe,

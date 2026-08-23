@@ -35,6 +35,7 @@ ml-worker/app/models/zone2_circuit/
 ml-worker/app/models/proofs/
 ml-worker/app/models/zone2_training_loss.png
 ml-worker/.smoke/
+ml-worker/.poseidon_smoke/
 ml-worker/.test_proofs/
 ml-worker/smoke_test_artifacts/
 

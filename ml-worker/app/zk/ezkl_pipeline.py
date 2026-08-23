@@ -2,10 +2,37 @@
 startup/setup time, then prove/verify per evaluation.
 
 Numeric precision contract (see plan/hi-fancy-rain.md Part B): the proof's public
-inputs are EXACTLY what EZKL's own witness/proof artifacts report as
-`pretty_public_inputs` (rescaled_inputs / rescaled_outputs) — never independently
-recomputed floats. Those rescaled values are what gets stored as
+data is EXACTLY what EZKL's own witness/proof artifacts report — never
+independently recomputed floats. Those values are what gets stored as
 `proof_public_inputs_json` by the Gateway and compared at verify time.
+
+Eval 1.5 (Poseidon commitment, see plan/Poseidon_PLAN.md): `criterion_scores` and
+`rubric_weights` are no longer public EZKL inputs. `input_visibility="hashed"` was
+confirmed live (poseidon_smoke_test.py) to be the correct value — NOT
+"hashed/private" as the plan doc's own text suggested, which is not a valid
+Visibility variant and panics the Rust extension. "hashed" (equivalently
+"hashed/public") means: the value stays private witness data, and its Poseidon
+commitment becomes the public artifact instead — exactly the desired semantics.
+
+Also confirmed live: EZKL's Python binding only exposes ONE global
+`input_visibility` string applied uniformly to every graph input — there is no
+per-input override (tried a list, a CSV string; both rejected outright). Since
+Zone 2's model has a single concatenated (1, 20) input tensor, "mixed visibility"
+(criterion_scores private, rubric_weights public — the plan doc's literal design)
+is not achievable with this EZKL version. This migration therefore hashes the
+*entire* concatenated input as one commitment (rubric_weights included) — a
+strict privacy superset of the doc's design, not a compromise: the doc's own
+stated reason for keeping weights public was "hiding it buys nothing," not that
+it must stay public. `rubric_binding` (see gateway verifyService.js) is
+redesigned accordingly to recompute the full commitment rather than reading
+weights back out of public proof data.
+
+Commitment recomputation mechanics (also confirmed live): given the same input
+values, `ezkl.gen_witness` reproduces EZKL's own field-element quantization in
+`pretty_elements.inputs` (hex, 0x-prefixed, big-endian display). `ezkl.poseidon_hash`
+expects each field element as hex WITHOUT the "0x" prefix and in little-endian
+byte order — convert via `bytes.fromhex(hex[2:])[::-1].hex()`. The result matches
+the proof's own public `instances` value exactly (verified byte-for-byte).
 """
 import asyncio
 import hashlib
@@ -67,7 +94,7 @@ async def build_circuit(force: bool = False):
         return read_model_hash()
 
     run_args = ezkl.PyRunArgs()
-    run_args.input_visibility = "public"
+    run_args.input_visibility = "hashed"  # Eval 1.5: private witness, Poseidon commitment public
     run_args.output_visibility = "public"
     run_args.param_visibility = "fixed"
 
@@ -113,11 +140,32 @@ def _to_flat_input(criterion_scores: list[float], rubric_weights: list[float]) -
     return [float(v) for v in criterion_scores] + [float(v) for v in rubric_weights]
 
 
+def _hex_to_poseidon_le(hex_str: str) -> str:
+    """0x-prefixed big-endian display hex (as seen in pretty_elements) -> the
+    little-endian, no-0x-prefix hex ezkl.poseidon_hash actually expects.
+    Confirmed live: this round-trips to byte-identical output vs. the proof's
+    own public `instances` value (poseidon_smoke_test.py)."""
+    raw = hex_str[2:] if hex_str.startswith("0x") else hex_str
+    return bytes.fromhex(raw)[::-1].hex()
+
+
+def _commitment_from_witness(witness_path: str) -> str:
+    with open(witness_path) as f:
+        w = json.load(f)
+    pretty = w["pretty_elements"]
+    field_elements = [_hex_to_poseidon_le(h) for h in pretty["inputs"][0]]
+    commitment = ezkl.poseidon_hash(field_elements)
+    return commitment[0]
+
+
 def prove(criterion_scores: list[float], rubric_weights: list[float], proof_dir: str, tag: str):
     """Generate witness + proof for one evaluation. Returns dict with:
     - proof_path, witness_path
-    - proof_public_inputs: {rescaled_inputs, rescaled_outputs} — EZKL's own
-      dequantized view, exactly as embedded in the proof file (the numeric contract).
+    - poseidon_commitment: EZKL's own commitment of the (now-private) flattened
+      (criterion_scores, rubric_weights) input, exactly as embedded in the proof's
+      public data (Eval 1.5 — see module docstring).
+    - proof_public_inputs: {rescaled_outputs} — EZKL's own dequantized view of the
+      public output(s). No `rescaled_inputs` anymore: the input is private now.
     - final_score: float, taken from rescaled_outputs (not recomputed independently).
     """
     os.makedirs(proof_dir, exist_ok=True)
@@ -128,6 +176,7 @@ def prove(criterion_scores: list[float], rubric_weights: list[float], proof_dir:
 
     witness_path = os.path.join(proof_dir, f"{tag}_witness.json")
     ezkl.gen_witness(input_path, COMPILED_PATH, witness_path)
+    poseidon_commitment = _commitment_from_witness(witness_path)
 
     proof_path = os.path.join(proof_dir, f"{tag}_proof.json")
     proof = ezkl.prove(witness_path, COMPILED_PATH, PK_PATH, proof_path, srs_path=SRS_PATH)
@@ -143,20 +192,36 @@ def prove(criterion_scores: list[float], rubric_weights: list[float], proof_dir:
     return {
         "proof_path": proof_path,
         "witness_path": witness_path,
+        "poseidon_commitment": poseidon_commitment,
         "proof_public_inputs": {
-            "rescaled_inputs": pretty["rescaled_inputs"],
             "rescaled_outputs": pretty["rescaled_outputs"],
         },
         "final_score": final_score,
     }
 
 
+def recompute_poseidon_commitment(criterion_scores: list[float], rubric_weights: list[float], tag: str) -> str:
+    """Independently recompute the commitment for arbitrary (criterion_scores,
+    rubric_weights) via a fresh witness — the Gateway calls this at verify time
+    with the DB-stored values and compares against the stored `poseidon_commitment`
+    (doc Section 3.4, check 2). Uses a throwaway tmp dir, not the real proof dir."""
+    import tempfile
+
+    flat = _to_flat_input(criterion_scores, rubric_weights)
+    with tempfile.TemporaryDirectory() as tmp:
+        input_path = os.path.join(tmp, f"{tag}_input.json")
+        json.dump({"input_data": [flat]}, open(input_path, "w"))
+        witness_path = os.path.join(tmp, f"{tag}_witness.json")
+        ezkl.gen_witness(input_path, COMPILED_PATH, witness_path)
+        return _commitment_from_witness(witness_path)
+
+
 def verify(proof_path: str) -> dict:
     """Structural verification only (proof internally consistent, valid against vk).
-    Does NOT by itself confirm the proof's public inputs match any particular DB row —
-    that comparison is the Gateway's job (Part B item 2 / doc 00 Section 8, check 1),
-    using the proof file's own `pretty_public_inputs` against the stored
-    `proof_public_inputs_json`.
+    Does NOT by itself confirm the proof's public data matches any particular DB row —
+    that comparison is the Gateway's job (doc 00 Section 8, check 1), using this
+    response's `pretty_public_inputs`/`embedded_poseidon_commitment` against the
+    stored `proof_public_inputs_json`/`poseidon_commitment`.
     """
     try:
         ok = ezkl.verify(proof_path, SETTINGS_PATH, VK_PATH, srs_path=SRS_PATH)
@@ -165,9 +230,18 @@ def verify(proof_path: str) -> dict:
 
     with open(proof_path) as f:
         proof_json = json.load(f)
+
+    # instances[0][0] = the (single, whole-input) Poseidon commitment field element,
+    # in ezkl.poseidon_hash's own format (LE hex, no 0x prefix) -- confirmed live to
+    # be the exact same string convention `_commitment_from_witness` produces, so
+    # the Gateway can string-compare directly with no reformatting.
+    instances = proof_json.get("instances") or [[]]
+    embedded_commitment = instances[0][0] if instances and instances[0] else None
+
     return {
         "verified": bool(ok),
         "pretty_public_inputs": proof_json.get("pretty_public_inputs"),
+        "embedded_poseidon_commitment": embedded_commitment,
     }
 
 

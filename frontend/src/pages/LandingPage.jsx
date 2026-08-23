@@ -43,7 +43,8 @@ export default function LandingPage({ onSelectRole }) {
         A real zero-knowledge proof (EZKL/Halo2) binds the aggregation math; an independent, timestamped
         commitment binds the score's provenance — the one gap a proof alone can't close. Tamper with the
         model, score, proof, answer, or audit record and one of the two catches it. Nothing here is
-        simulated.
+        simulated. Per-criterion scores never appear in the public proof — only a cryptographic commitment
+        to them does.
       </p>
     </div>
   );

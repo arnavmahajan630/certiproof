@@ -5,11 +5,13 @@ BAAI/bge-reranker-base, used exactly as downloaded, never fine-tuned.
 (frozen calibration) -> [0,1]. Prefers reference_answer when a criterion supplies
 one (see Zone1Scorer.score()), falling back to the criterion phrase otherwise.
 """
+import glob
 import hashlib
 import json
 import os
 
 import torch
+from huggingface_hub import snapshot_download
 from sentence_transformers import CrossEncoder
 
 MODEL_NAME = "BAAI/bge-reranker-base"
@@ -30,6 +32,27 @@ CONFIG_PATH = os.path.join(HERE, "zone1", "normalization_config.json")
 DEFAULT_NORMALIZATION = {"method": "sigmoid", "temperature": 1.0}
 
 
+def _weight_file_hash(model_name: str) -> str:
+    """sha256 of the actual downloaded weight file bytes, not just the model name
+    string. Resolved via huggingface_hub's own cache lookup (not a hardcoded
+    snapshot revision) so this doesn't go stale on a re-download/version bump.
+    Without this, `zone1_model_hash` wouldn't catch someone swapping in a
+    different checkpoint under the same name (Poseidon_PLAN.md Section 6)."""
+    snapshot_dir = snapshot_download(model_name, local_files_only=True)
+    candidates = sorted(glob.glob(os.path.join(snapshot_dir, "*.safetensors"))) or sorted(
+        glob.glob(os.path.join(snapshot_dir, "pytorch_model*.bin"))
+    )
+    if not candidates:
+        raise RuntimeError(f"no weight file (*.safetensors or pytorch_model*.bin) found in {snapshot_dir}")
+
+    h = hashlib.sha256()
+    for path in candidates:
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(65536), b""):
+                h.update(chunk)
+    return h.hexdigest()
+
+
 def _device():
     if torch.cuda.is_available():
         return "cuda"
@@ -43,6 +66,7 @@ class Zone1Scorer:
         self.device = _device()
         self.model = CrossEncoder(MODEL_NAME, device=self.device)
         self.normalization = self._load_normalization()
+        self.weight_file_hash = _weight_file_hash(MODEL_NAME)
 
     def _load_normalization(self) -> dict:
         if os.path.exists(CONFIG_PATH):
@@ -88,14 +112,17 @@ class Zone1Scorer:
         return {"criterion_scores": criterion_scores, "rubric_weights": rubric_weights}
 
     def model_hash(self) -> str:
-        """zone1_model_hash = hash(model identity + frozen normalization config + scoring
-        strategy version). The strategy version changes whenever score()'s pairing logic
-        changes, not just the normalization constant -- otherwise a change like
-        reference-answer-aware scoring would silently affect certified batches' results
-        without the certification hash reflecting it."""
+        """zone1_model_hash = hash(real weight-file bytes + frozen normalization config
+        + scoring strategy version). The strategy version changes whenever score()'s
+        pairing logic changes, not just the normalization constant -- otherwise a
+        change like reference-answer-aware scoring would silently affect certified
+        batches' results without the certification hash reflecting it. The weight
+        hash (not just the model name string) means swapping in a different
+        checkpoint under the same name is a certification-breaking change too."""
         payload = json.dumps(
             {
                 "model_name": MODEL_NAME,
+                "weight_file_hash": self.weight_file_hash,
                 "normalization": self.normalization,
                 "scoring_strategy_version": SCORING_STRATEGY_VERSION,
             },
