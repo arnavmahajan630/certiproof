@@ -1,35 +1,57 @@
-import { NavLink, Route, Routes, Navigate } from "react-router-dom";
-import Teacher from "./views/Teacher.jsx";
+import { useEffect, useState } from "react";
+import { api } from "./api/client.js";
+import LandingPage from "./pages/LandingPage.jsx";
 import Student from "./views/Student.jsx";
+import Teacher from "./views/Teacher.jsx";
 import Auditor from "./views/Auditor.jsx";
+import "./App.css";
 
-export default function App() {
+const ROLE_LABEL = { student: "Student", teacher: "Teacher", auditor: "Auditor" };
+
+function App() {
+  const [view, setView] = useState("landing");
+  const [apiUp, setApiUp] = useState(null);
+  const [pendingEvaluationId, setPendingEvaluationId] = useState(null);
+
+  const viewVerification = (evaluationId) => {
+    setPendingEvaluationId(evaluationId);
+    setView("auditor");
+  };
+
+  useEffect(() => {
+    api.health().then(() => setApiUp(true)).catch(() => setApiUp(false));
+  }, []);
+
+  if (view === "landing") {
+    return (
+      <div className="app">
+        <LandingPage onSelectRole={setView} />
+      </div>
+    );
+  }
+
   return (
-    <div className="app-shell">
-      <header className="topbar">
-        <div className="brand">
-          <span className="brand-mark">◆</span> CertiProof
+    <div className="app">
+      <div className="topbar">
+        <div className="topbar-left">
+          <span className="topbar-title">CertiProof</span>
+          <span className="topbar-role">{ROLE_LABEL[view]} view</span>
         </div>
-        <nav>
-          <NavLink to="/teacher" className={({ isActive }) => (isActive ? "active" : "")}>
-            Teacher
-          </NavLink>
-          <NavLink to="/student" className={({ isActive }) => (isActive ? "active" : "")}>
-            Student
-          </NavLink>
-          <NavLink to="/auditor" className={({ isActive }) => (isActive ? "active" : "")}>
-            Auditor
-          </NavLink>
-        </nav>
-      </header>
-      <main className="content">
-        <Routes>
-          <Route path="/" element={<Navigate to="/teacher" replace />} />
-          <Route path="/teacher" element={<Teacher />} />
-          <Route path="/student" element={<Student />} />
-          <Route path="/auditor" element={<Auditor />} />
-        </Routes>
+        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+          <span className={`status inline ${apiUp ? "ok" : "fail"}`}>{apiUp ? "Backend online" : "Backend offline"}</span>
+          <button className="back-link" onClick={() => setView("landing")}>
+            ← Back to role selection
+          </button>
+        </div>
+      </div>
+
+      <main className="main">
+        {view === "student" && <Student onViewVerification={viewVerification} />}
+        {view === "teacher" && <Teacher />}
+        {view === "auditor" && <Auditor initialEvaluationId={pendingEvaluationId} />}
       </main>
     </div>
   );
 }
+
+export default App;

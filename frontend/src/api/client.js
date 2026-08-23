@@ -26,6 +26,8 @@ function withRole(role, actorId, headers = {}) {
 }
 
 export const api = {
+  health: () => req("/health"),
+
   // Teacher
   certifyBatch: (payload, actorId) =>
     req("/teacher/batches", {

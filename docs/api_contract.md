@@ -45,7 +45,7 @@ All ML-Worker routes return `{"error": "...", "detail": "..."}` with a 4xx/5xx s
 - `POST /teacher/batches` — create + certify an `exam_batches` row (rubric, hashes rubric + Zone1/Zone2 model identity).
 - `POST /teacher/submissions/:batch_id/upload-answer-sheet` — `{student_id, file}` → OCR → creates a `submissions` row with `input_source='teacher_ocr'`, then evaluates (see below).
 - `POST /teacher/evaluations/:evaluation_id/override` — new `overrides` row, original evaluation untouched.
-- `GET /teacher/batches/:batch_id/submissions` — list for review.
+- `GET /teacher/batches/:batch_id/submissions` — list for review. Each row is the `submissions` columns plus `evaluation_id`, `final_score`, `proof_status`, `criterion_scores_json` (stringified — parse for the frontend's per-criterion bars), `witness_hash`.
 
 ### Student
 - `POST /student/submissions` — `{batch_id, student_id, answer_text}` → `input_source='student_typed'` → same evaluation pipeline as OCR path.

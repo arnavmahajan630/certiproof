@@ -55,7 +55,7 @@ router.post("/batches", async (req, res) => {
 router.get("/batches/:batch_id/submissions", (req, res) => {
   const rows = db
     .prepare(
-      `SELECT s.*, e.evaluation_id, e.final_score, e.proof_status
+      `SELECT s.*, e.evaluation_id, e.final_score, e.proof_status, e.criterion_scores_json, e.witness_hash
        FROM submissions s LEFT JOIN evaluations e ON e.submission_id = s.submission_id
        WHERE s.batch_id = ? ORDER BY s.submitted_at ASC`
     )
