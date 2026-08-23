@@ -1,5 +1,19 @@
 const BASE = "/api";
 
+function apiErrorMessage(body, status) {
+  if (body && typeof body === "object" && !(body instanceof Blob)) {
+    const nested = body.detail;
+    if (typeof nested === "string" && nested.trim()) return nested;
+    if (nested && typeof nested === "object") {
+      return nested.detail || nested.error || JSON.stringify(nested);
+    }
+    if (typeof body.error === "string") {
+      return body.detail ? `${body.error}: ${body.detail}` : body.error;
+    }
+  }
+  return `request failed: ${status}`;
+}
+
 async function req(path, options = {}) {
   const res = await fetch(`${BASE}${path}`, {
     ...options,
@@ -13,7 +27,7 @@ async function req(path, options = {}) {
   const contentType = res.headers.get("content-type") || "";
   const body = contentType.includes("application/json") ? await res.json() : await res.blob();
   if (!res.ok) {
-    const err = new Error(body?.detail?.detail || body?.error || `request failed: ${res.status}`);
+    const err = new Error(apiErrorMessage(body, res.status));
     err.status = res.status;
     err.body = body;
     throw err;
