@@ -2,18 +2,18 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../api/client.js";
 
 const STEPS = [
-  "Submitting answer & receipt",
+  "Answer submitted, receipt issued",
   "Zone 1: semantic scoring",
   "Committing witness hash",
   "Zone 2: aggregation + EZKL proving",
-  "Done",
+  "Generating scorecard",
 ];
 
-export default function Student() {
+export default function Student({ onViewVerification }) {
   const [batchId, setBatchId] = useState("");
   const [studentId, setStudentId] = useState("");
   const [answerText, setAnswerText] = useState("");
-  const [submitting, setSubmitting] = useState(false);
+  const [processing, setProcessing] = useState(false);
   const [stepIndex, setStepIndex] = useState(-1);
   const [result, setResult] = useState(null);
   const [error, setError] = useState(null);
@@ -23,91 +23,182 @@ export default function Student() {
 
   const submit = async (e) => {
     e.preventDefault();
-    setSubmitting(true);
+    setProcessing(true);
     setError(null);
     setResult(null);
     setStepIndex(0);
 
+    // The Gateway does submit -> zone1 -> witness -> zone2 -> prove -> scorecard as one
+    // request; this timer paces the checklist through the real stages while we wait,
+    // capping below the final step until the response actually arrives.
     timerRef.current = setInterval(() => {
-      setStepIndex((i) => (i < STEPS.length - 2 ? i + 1 : i));
-    }, 700);
+      setStepIndex((i) => (i < STEPS.length - 1 ? i + 1 : i));
+    }, 900);
 
     try {
-      const res = await api.submitAnswer({ batch_id: batchId, student_id: studentId, answer_text: answerText });
+      const data = await api.submitAnswer({ batch_id: batchId, student_id: studentId, answer_text: answerText });
       clearInterval(timerRef.current);
-      setStepIndex(STEPS.length - 1);
-      setResult(res);
+      setStepIndex(STEPS.length);
+      setResult(data);
     } catch (err) {
       clearInterval(timerRef.current);
       setError(err.message);
     } finally {
-      setSubmitting(false);
+      setProcessing(false);
     }
   };
 
+  const reset = () => {
+    setResult(null);
+    setError(null);
+    setStepIndex(-1);
+  };
+
   const evaluation = result?.evaluation;
+  const scores = evaluation ? JSON.parse(evaluation.criterion_scores_json) : null;
+  const proofInputs = evaluation ? JSON.parse(evaluation.proof_public_inputs_json || "null") : null;
 
   return (
     <div>
-      <h1 className="view-title">Student</h1>
-      <p className="view-sub">Submit an answer, watch it get scored and proven, then verify your scorecard.</p>
+      <h2 style={{ marginBottom: 4 }}>Student</h2>
+      <p className="muted" style={{ marginBottom: 20 }}>
+        Submit an answer, watch it get scored and proven, then download or verify your scorecard.
+      </p>
 
-      <div className="card">
-        <h3>Submit an answer</h3>
-        <form onSubmit={submit}>
-          <label>Batch ID</label>
-          <input type="text" value={batchId} onChange={(e) => setBatchId(e.target.value)} />
-          <label>Student ID</label>
-          <input type="text" value={studentId} onChange={(e) => setStudentId(e.target.value)} placeholder="e.g. student-017" />
-          <label>Your answer</label>
-          <textarea value={answerText} onChange={(e) => setAnswerText(e.target.value)} />
-          <button type="submit" disabled={submitting}>
-            {submitting ? "Working..." : "Submit"}
-          </button>
-        </form>
-
-        {stepIndex >= 0 && (
-          <div className="progress-steps">
-            {STEPS.map((label, i) => (
-              <div
-                key={label}
-                className={`progress-step ${i < stepIndex ? "done" : i === stepIndex ? "active" : ""}`}
-              >
-                <span className="dot" /> {label}
-              </div>
-            ))}
-          </div>
-        )}
-
-        {error && <div className="error-banner">{error}</div>}
-
-        {result && (
-          <div className="info-banner">
-            input_hash (your receipt): <span className="hash-chip">{result.input_hash}</span>
-            <br />
-            submission_id: <span className="hash-chip">{result.submission_id}</span>
-          </div>
-        )}
-      </div>
-
-      {evaluation && (
-        <div className="card">
-          <h3>Your score</h3>
-          <p style={{ fontSize: "2rem", fontFamily: "var(--serif)", margin: "0.25rem 0" }}>
-            {evaluation.final_score?.toFixed?.(1) ?? evaluation.final_score}
+      {!result && (
+        <section className="panel">
+          <h2>Submit an Answer</h2>
+          <p className="muted">
+            Scored by a real semantic-matching model, aggregated and proven with a real EZKL zero-knowledge
+            proof — every score is independently verifiable, not just trusted.
           </p>
-          <p className="view-sub" style={{ marginBottom: "0.5rem" }}>
+
+          <form onSubmit={submit}>
+            <div className="row">
+              <label style={{ flex: 1, minWidth: 220 }}>
+                Batch ID
+                <input type="text" value={batchId} onChange={(e) => setBatchId(e.target.value)} disabled={processing} />
+              </label>
+              <label style={{ flex: 1, minWidth: 220 }}>
+                Student ID
+                <input
+                  type="text"
+                  value={studentId}
+                  onChange={(e) => setStudentId(e.target.value)}
+                  placeholder="e.g. student-017"
+                  disabled={processing}
+                />
+              </label>
+            </div>
+            <label className="stacked">
+              Your answer
+              <textarea
+                rows={5}
+                value={answerText}
+                onChange={(e) => setAnswerText(e.target.value)}
+                disabled={processing}
+              />
+            </label>
+            <button className="primary" type="submit" disabled={processing || !batchId || !studentId || !answerText}>
+              {processing ? "Evaluating..." : "Submit Answer"}
+            </button>
+          </form>
+
+          {stepIndex >= 0 && !error && (
+            <div className="step-list">
+              {STEPS.map((label, i) => {
+                const isDone = i < stepIndex || (i === stepIndex && !processing);
+                const isActive = processing && i === stepIndex;
+                return (
+                  <div className={`step-row ${isDone ? "done" : isActive ? "active" : ""}`} key={label}>
+                    <span className="marker">{isDone ? "✓" : isActive ? "●" : "○"}</span>
+                    {label}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {error && <div className="status fail">✗ {error}</div>}
+        </section>
+      )}
+
+      {result && evaluation && (
+        <section className="panel">
+          <div className="complete-banner">
+            <div className="label">✓ Evaluation Complete</div>
+            <div className="score-hero" style={{ justifyContent: "center" }}>
+              <span className="value">{evaluation.final_score?.toFixed?.(1) ?? evaluation.final_score}</span>
+              <span className="of">/ 100</span>
+            </div>
+
+            <div className="eval-id-hero">
+              <div className="label">Evaluation ID</div>
+              <div className="mono small muted" style={{ marginTop: 2 }}>
+                {evaluation.evaluation_id}
+              </div>
+            </div>
+
+            <div style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap" }}>
+              <button className="primary" onClick={() => onViewVerification?.(evaluation.evaluation_id)}>
+                View Verification
+              </button>
+              <a href={api.scorecardUrl(evaluation.evaluation_id)} target="_blank" rel="noreferrer">
+                <button type="button">Download Scorecard PDF</button>
+              </a>
+            </div>
+          </div>
+
+          <p className="muted" style={{ marginTop: 10 }}>
             In plain language: your answer was scored against each rubric criterion independently, then
             combined by a small aggregation model whose output is cryptographically proven — anyone can
             confirm this exact score came from this exact process, without seeing your raw answer text or
             the model's internals.
           </p>
-          {result?.evaluation_id && (
-            <a href={api.scorecardUrl(result.evaluation_id)} target="_blank" rel="noreferrer">
-              <button type="button">Download scorecard PDF</button>
-            </a>
+
+          {scores && (
+            <>
+              <h3 style={{ fontSize: "0.85rem", margin: "16px 0 8px" }}>Per-Criterion Scores</h3>
+              <div className="criteria-list">
+                {scores.criterion_scores.map((s, i) =>
+                  scores.rubric_weights[i] > 0 ? (
+                    <div className="criteria-row" key={i}>
+                      <span className="name">Criterion {i + 1}</span>
+                      <span className="criteria-bar">
+                        <span style={{ width: `${Math.round(Math.max(0, s) * 100)}%` }} />
+                      </span>
+                      <span className="pct">{s.toFixed(2)}</span>
+                    </div>
+                  ) : null
+                )}
+              </div>
+            </>
           )}
-        </div>
+
+          <details className="tech-details">
+            <summary>Cryptographic details</summary>
+            <dl>
+              <dt>Witness Hash</dt>
+              <dd className="mono small">{evaluation.witness_hash}</dd>
+              <dt>Scorecard Hash</dt>
+              <dd className="mono small">{evaluation.scorecard_hash}</dd>
+              <dt>Proof Status</dt>
+              <dd>{evaluation.proof_status}</dd>
+              {proofInputs && (
+                <>
+                  <dt>Proven Final Score</dt>
+                  <dd className="mono small">{proofInputs.rescaled_outputs?.[0]?.[0]}</dd>
+                </>
+              )}
+              <dt>Evaluated At</dt>
+              <dd>{new Date(evaluation.evaluated_at).toLocaleString()}</dd>
+            </dl>
+          </details>
+
+          <button onClick={reset} style={{ marginTop: 14 }}>
+            Submit Another Answer
+          </button>
+        </section>
       )}
 
       <VerifyScorecardPanel />
@@ -117,58 +208,126 @@ export default function Student() {
 
 function VerifyScorecardPanel() {
   const [file, setFile] = useState(null);
+  const [dragActive, setDragActive] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [res, setRes] = useState(null);
+  const [result, setResult] = useState(null);
   const [error, setError] = useState(null);
 
-  const submit = async (e) => {
+  const acceptFile = (f) => {
+    if (!f) return;
+    if (f.type !== "application/pdf" && !f.name.toLowerCase().endsWith(".pdf")) {
+      setError("Only PDF files are supported.");
+      return;
+    }
+    setFile(f);
+    setResult(null);
+    setError(null);
+  };
+
+  const onDrop = (e) => {
     e.preventDefault();
+    setDragActive(false);
+    if (busy) return;
+    acceptFile(e.dataTransfer.files?.[0] || null);
+  };
+
+  const runVerify = async () => {
     if (!file) return;
     setBusy(true);
     setError(null);
-    setRes(null);
+    setResult(null);
     try {
       const fd = new FormData();
       fd.append("file", file);
-      const result = await api.verifyScorecard(fd);
-      setRes(result);
+      const res = await api.verifyScorecard(fd);
+      setResult(res);
     } catch (err) {
       setError(err.message);
-      setRes(err.body || null);
+      setResult(err.body || null);
     } finally {
       setBusy(false);
     }
   };
 
+  const clearFile = () => {
+    setFile(null);
+    setResult(null);
+    setError(null);
+  };
+
   return (
-    <div className="card">
-      <h3>Verify my scorecard</h3>
-      <p className="view-sub" style={{ marginBottom: "0.5rem" }}>
-        Upload the exact scorecard PDF you were given to confirm it's genuine and unaltered.
+    <section className="panel">
+      <h2>Verify My Scorecard</h2>
+      <p className="muted">
+        Upload the exact scorecard PDF you were given. Checks that it hasn't been edited since issuance,
+        then independently re-verifies the underlying proof and audit trail.
       </p>
-      <form onSubmit={submit}>
-        <input type="file" accept="application/pdf" onChange={(e) => setFile(e.target.files?.[0] || null)} />
-        <button type="submit" disabled={busy}>
-          {busy ? "Checking..." : "Verify"}
-        </button>
-      </form>
-      {error && !res && <div className="error-banner">{error}</div>}
-      {res && (
-        <div style={{ marginTop: "1rem" }}>
-          <span className={`pill ${res.overall_valid ? "ok" : "fail"}`}>
-            {res.overall_valid ? "VALID" : "INVALID"}
-          </span>
-          <ul>
-            {(res.checks || []).map((c) => (
-              <li key={c.name}>
-                <span className={`pill ${c.passed ? "ok" : "fail"}`}>{c.passed ? "pass" : "fail"}</span>{" "}
-                {c.name}
-                {c.detail ? ` — ${c.detail}` : ""}
+
+      {!file && (
+        <div
+          className={`dropzone${dragActive ? " active" : ""}`}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragActive(true);
+          }}
+          onDragLeave={() => setDragActive(false)}
+          onDrop={onDrop}
+        >
+          <p className="dropzone-hint">Drag &amp; drop your scorecard</p>
+          <p className="dropzone-or">or</p>
+          <label className="file-picker-btn" htmlFor="scorecard-input">
+            Choose PDF
+          </label>
+          <input
+            id="scorecard-input"
+            className="file-input-hidden"
+            type="file"
+            accept="application/pdf"
+            onChange={(e) => acceptFile(e.target.files?.[0] || null)}
+            disabled={busy}
+          />
+          <p className="dropzone-note">PDF only</p>
+        </div>
+      )}
+
+      {file && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          <div className="file-chip">
+            ✓ <span className="name">{file.name}</span>
+          </div>
+          {!busy && !result && (
+            <button onClick={clearFile} style={{ alignSelf: "flex-start", marginTop: 4 }}>
+              Choose a different file
+            </button>
+          )}
+          {!result && (
+            <button className="primary" onClick={runVerify} disabled={busy} style={{ alignSelf: "flex-start", marginTop: 8 }}>
+              {busy ? "Verifying..." : "Verify"}
+            </button>
+          )}
+        </div>
+      )}
+
+      {error && !result && <div className="status fail">✗ {error}</div>}
+
+      {result && (
+        <div className="result-box">
+          <div className={`status ${result.overall_valid ? "ok" : "fail"}`}>
+            {result.overall_valid ? "✓ Scorecard Verified" : "✗ Scorecard Verification Failed"}
+          </div>
+          <ul className="check-list">
+            {(result.checks || []).map((c) => (
+              <li className={c.passed ? "ok" : "fail"} key={c.name}>
+                {c.passed ? "✓" : "✗"} {c.name}
+                {c.detail && <span className="check-note">({c.detail})</span>}
               </li>
             ))}
           </ul>
+          <button onClick={clearFile} style={{ marginTop: 10 }}>
+            Verify Another Scorecard
+          </button>
         </div>
       )}
-    </div>
+    </section>
   );
 }

@@ -1,142 +1,16 @@
 :root {
-  --ink: #17203a;
-  --ink-soft: #4b5468;
-  --paper: #f6f5f1;
-  --panel: #ffffff;
-  --accent: #2a5d50;
-  --accent-soft: #d9ece5;
-  --line: #e2e0d8;
-  --danger: #a3352b;
-  --danger-soft: #f6e3e0;
-  --warn: #93691f;
-  --warn-soft: #f6ecd9;
-  --radius: 10px;
-  --mono: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
-  --serif: "IBM Plex Serif", Georgia, serif;
-  --sans: "IBM Plex Sans", system-ui, sans-serif;
+  color-scheme: light;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
-* { box-sizing: border-box; }
-
-body {
+* {
   margin: 0;
-  background: var(--paper);
-  color: var(--ink);
-  font-family: var(--sans);
+  padding: 0;
 }
 
-.app-shell { min-height: 100vh; display: flex; flex-direction: column; }
-
-.topbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 1rem 2rem;
-  border-bottom: 1px solid var(--line);
-  background: var(--panel);
+#root {
+  min-height: 100svh;
 }
-
-.brand {
-  font-family: var(--serif);
-  font-size: 1.25rem;
-  font-weight: 600;
-  letter-spacing: 0.01em;
-}
-
-.brand-mark { color: var(--accent); margin-right: 0.4rem; }
-
-.topbar nav { display: flex; gap: 0.5rem; }
-
-.topbar nav a {
-  padding: 0.45rem 0.9rem;
-  border-radius: 999px;
-  text-decoration: none;
-  color: var(--ink-soft);
-  font-size: 0.92rem;
-  font-weight: 500;
-}
-
-.topbar nav a.active { background: var(--accent-soft); color: var(--accent); }
-
-.content { flex: 1; padding: 2rem; max-width: 960px; margin: 0 auto; width: 100%; }
-
-.view-title {
-  font-family: var(--serif);
-  font-size: 1.6rem;
-  margin-bottom: 0.25rem;
-}
-
-.view-sub { color: var(--ink-soft); margin-bottom: 1.75rem; font-size: 0.95rem; }
-
-.card {
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  padding: 1.5rem;
-  margin-bottom: 1.5rem;
-}
-
-.card h3 { margin-top: 0; font-family: var(--serif); font-size: 1.1rem; }
-
-label { display: block; font-size: 0.85rem; color: var(--ink-soft); margin: 0.75rem 0 0.3rem; }
-
-input[type="text"], input[type="number"], textarea, select {
-  width: 100%;
-  padding: 0.55rem 0.7rem;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  font-family: inherit;
-  font-size: 0.95rem;
-  background: #fff;
-}
-
-textarea { min-height: 90px; resize: vertical; }
-
-button {
-  background: var(--accent);
-  color: #fff;
-  border: none;
-  padding: 0.6rem 1.1rem;
-  border-radius: 6px;
-  font-size: 0.92rem;
-  font-weight: 600;
-  cursor: pointer;
-  margin-top: 1rem;
-}
-
-button.secondary { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
-
-button:disabled { opacity: 0.5; cursor: not-allowed; }
-
-.criterion-row { display: grid; grid-template-columns: 1fr 90px auto; gap: 0.5rem; align-items: end; margin-top: 0.5rem; }
-
-.pill { display: inline-block; padding: 0.15rem 0.6rem; border-radius: 999px; font-size: 0.78rem; font-weight: 600; }
-.pill.ok { background: var(--accent-soft); color: var(--accent); }
-.pill.fail { background: var(--danger-soft); color: var(--danger); }
-.pill.warn { background: var(--warn-soft); color: var(--warn); }
-
-.mono { font-family: var(--mono); font-size: 0.82rem; word-break: break-all; }
-
-.hash-chip {
-  display: inline-block;
-  font-family: var(--mono);
-  font-size: 0.78rem;
-  background: var(--paper);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  padding: 0.15rem 0.5rem;
-}
-
-.progress-steps { display: flex; flex-direction: column; gap: 0.5rem; margin: 1rem 0; }
-.progress-step { display: flex; align-items: center; gap: 0.6rem; font-size: 0.9rem; }
-.progress-step .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--line); flex-shrink: 0; }
-.progress-step.done .dot { background: var(--accent); }
-.progress-step.active .dot { background: var(--warn); animation: pulse 1s infinite; }
-@keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.3; } }
-
-.error-banner { background: var(--danger-soft); color: var(--danger); padding: 0.75rem 1rem; border-radius: 8px; font-size: 0.9rem; margin-top: 1rem; }
-.info-banner { background: var(--accent-soft); color: var(--accent); padding: 0.75rem 1rem; border-radius: 8px; font-size: 0.9rem; margin-top: 1rem; }
-
-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
-th, td { text-align: left; padding: 0.5rem 0.6rem; border-bottom: 1px solid var(--line); }
-th { color: var(--ink-soft); font-weight: 600; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.03em; }
