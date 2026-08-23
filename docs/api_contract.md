@@ -56,6 +56,7 @@ All ML-Worker routes return `{"error": "...", "detail": "..."}` with a 4xx/5xx s
 ### Student
 - `POST /student/submissions` — `{batch_id, student_id, answer_text}` → `input_source='student_typed'` → same evaluation pipeline as OCR path.
 - `GET /student/submissions/:submission_id` — status + score once evaluated.
+- `GET /student/evaluations?student_id=...` — student-facing lookup. Returns `{ student_id, evaluations[] }` with score, submitted/evaluated/scorecard timestamps, batch, and criterion scores. Omits answer text and cryptographic internals.
 - `GET /student/evaluations/:evaluation_id/scorecard` — downloads the generated scorecard PDF.
 - `POST /student/verify-scorecard` — multipart PDF upload → integrity + full `/verify` chain, response shaped for a student audience.
 

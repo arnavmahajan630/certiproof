@@ -3,7 +3,7 @@ const ROLES = [
     id: "student",
     icon: "🧑‍🎓",
     title: "Student",
-    description: "Submit an answer, download your scorecard, verify it any time",
+    description: "Enter your student ID to see your score, evaluation time, and scorecard",
   },
   {
     id: "teacher",

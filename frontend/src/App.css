@@ -68,6 +68,14 @@ body {
   padding: 28px 24px 64px;
 }
 
+.main.student-main {
+  max-width: 640px;
+}
+
+.student-detail {
+  margin-top: 8px;
+}
+
 /* ---------- Landing page ---------- */
 
 .landing {

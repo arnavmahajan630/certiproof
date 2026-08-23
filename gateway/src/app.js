@@ -6,6 +6,7 @@ require("./db/client"); // applies schema on startup
 const teacherRoutes = require("./routes/teacher.routes");
 const studentRoutes = require("./routes/student.routes");
 const auditorRoutes = require("./routes/auditor.routes");
+const devTamperRoutes = require("./routes/devTamper.routes");
 
 const app = express();
 app.use(express.json({ limit: "5mb" }));
@@ -24,6 +25,7 @@ app.get("/health", (req, res) => res.json({ status: "ok" }));
 app.use("/teacher", teacherRoutes);
 app.use("/student", studentRoutes);
 app.use("/", auditorRoutes); // /verify, /audit-chain
+app.use("/dev/tamper", devTamperRoutes); // Auditor "Tests" panel — self-contained tamper vectors
 
 app.use((err, req, res, next) => {
   console.error(err);

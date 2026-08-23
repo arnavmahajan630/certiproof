@@ -73,6 +73,10 @@ export const api = {
     }),
   getSubmission: (submissionId) =>
     req(`/student/submissions/${submissionId}`, { headers: withRole("student") }),
+  lookupStudentEvaluations: (studentId) =>
+    req(`/student/evaluations?${new URLSearchParams({ student_id: studentId })}`, {
+      headers: withRole("student"),
+    }),
   scorecardUrl: (evaluationId) => `${BASE}/student/evaluations/${evaluationId}/scorecard`,
   verifyScorecard: (formData) =>
     req("/student/verify-scorecard", {
@@ -84,4 +88,13 @@ export const api = {
   // Auditor
   verify: (params) => req(`/verify?${new URLSearchParams(params)}`, { headers: withRole("auditor") }),
   auditChain: () => req("/audit-chain", { headers: withRole("auditor") }),
+
+  // Auditor — Tests panel (tamper vectors)
+  tamperVectors: () => req("/dev/tamper/vectors"),
+  tamperSetup: () => req("/dev/tamper/setup", { method: "POST" }),
+  tamperRun: (evaluationId, vector) =>
+    req("/dev/tamper/run", {
+      method: "POST",
+      body: JSON.stringify({ evaluation_id: evaluationId, vector }),
+    }),
 };
