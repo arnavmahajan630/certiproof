@@ -17,16 +17,22 @@ Response:
 {
   "proof_path": "path/to/proof.json",
   "witness_path": "path/to/witness.json",
-  "proof_public_inputs": { "rescaled_inputs": [[...]], "rescaled_outputs": [["74.13"]] },
+  "poseidon_commitment": "245d2bc4...",
+  "proof_public_inputs": { "rescaled_outputs": [["74.13"]] },
   "final_score": 74.13
 }
 ```
-`final_score` and `proof_public_inputs` come from EZKL's own `pretty_public_inputs` on the generated proof — **the Gateway must store these values verbatim**, never recompute independently (numeric precision contract, plan Part B).
+**Eval 1.5** (`plan/Poseidon_PLAN.md`): `criterion_scores`/`rubric_weights` are private (`hashed`) EZKL inputs, not public ones — `proof_public_inputs` no longer has `rescaled_inputs`. `poseidon_commitment` is EZKL's own commitment of the whole concatenated (criterion_scores ++ rubric_weights) input, from `ezkl.poseidon_hash` — confirmed live that EZKL 23.0.5's Python binding has no per-input visibility override (only one global `input_visibility` string), so the two aren't committed separately (Tier B from the migration plan; `rubric_weights` ends up private too, a strict privacy superset of the original design, not a compromise). `final_score`, `proof_public_inputs`, and `poseidon_commitment` all come verbatim from EZKL's own artifacts — **the Gateway must store these values verbatim**, never recompute independently (numeric precision contract, plan Part B).
+
+### `POST /ezkl/recompute-commitment`
+Request: `{ "criterion_scores": [float x10], "rubric_weights": [float x10], "tag": str }`
+Response: `{ "poseidon_commitment": str }`
+**Eval 1.5.** Independently recomputes the commitment for arbitrary (typically DB-stored) values via a fresh witness — the Gateway's `/verify` calls this with the stored `criterion_scores` and the batch's *current* `rubric_weights`, then compares against the proof's own embedded commitment (doc Section 3.4, check 2). Catches both proving-step fabrication and wrong-batch re-association under one check (see `verifyService.js`'s `poseidon_commitment` check).
 
 ### `POST /ezkl/verify`
 Request: `{ "proof_path": str }`
-Response: `{ "verified": bool, "pretty_public_inputs": {...} | null, "error": str | null }`
-Structural check only — confirms the proof is cryptographically valid against the verifying key. Does **not** compare against any DB row; that comparison (stored `proof_public_inputs_json` vs. this response's `pretty_public_inputs`) is the Gateway's responsibility.
+Response: `{ "verified": bool, "pretty_public_inputs": {...} | null, "embedded_poseidon_commitment": str | null, "error": str | null }`
+Structural check only — confirms the proof is cryptographically valid against the verifying key. Does **not** compare against any DB row; that comparison (stored `proof_public_inputs_json`/`poseidon_commitment` vs. this response's `pretty_public_inputs`/`embedded_poseidon_commitment`) is the Gateway's responsibility. `embedded_poseidon_commitment` is `instances[0][0]` from the proof file, in `ezkl.poseidon_hash`'s own format (little-endian hex, no `0x` prefix) — confirmed live to be directly string-comparable against `/ezkl/recompute-commitment`'s output, no reformatting needed.
 
 ### `GET /zone2/model-hash`
 Response: `{ "zone2_model_hash": str }` — sha256(onnx || settings || compiled-circuit || vk), computed once at circuit build time.
@@ -54,15 +60,15 @@ All ML-Worker routes return `{"error": "...", "detail": "..."}` with a 4xx/5xx s
 - `POST /student/verify-scorecard` — multipart PDF upload → integrity + full `/verify` chain, response shaped for a student audience.
 
 ### Auditor
-- `GET /verify?evaluation_id=...` (or `?token=...`) — runs the four-check chain (doc `00` Section 8): proof validity, witness_hash match, model/rubric commitment match, audit chain integrity. Returns which check failed, if any.
+- `GET /verify?evaluation_id=...` (or `?token=...`) — runs the check chain (doc `00` Section 8, extended by Eval 1.5): proof validity, **poseidon_commitment match**, witness_hash match, model/rubric commitment match, audit chain integrity. Returns which check failed, if any. (The pre-Eval-1.5 `rubric_binding` check was folded into `poseidon_commitment` — see `verifyService.js`'s comment on why they collapsed into one check under Tier B.)
 - `GET /audit-chain` — raw chain for inspection/demo.
 
 ### Evaluation pipeline (shared by both submission paths, Gateway-orchestrated)
 1. Compute `input_hash` immediately on `answer_text`, return as receipt.
 2. Call ML-Worker `/zone1/score` → `criterion_scores[]`.
 3. **Immediately**, before anything else: `witness_hash = sha256(exact JSON string returned by /zone1/score)`, write to `audit_chain`.
-4. Call ML-Worker `/ezkl/prove` with the same `criterion_scores`/`rubric_weights` → `proof_public_inputs`, `final_score`, `proof_path`.
-5. Persist `evaluations` row: `criterion_scores_json` (raw, from step 2), `witness_hash`, `proof_public_inputs_json` (from step 4, EZKL's own values), `final_score` (from step 4), `proof_path`.
+4. Call ML-Worker `/ezkl/prove` with the same `criterion_scores`/`rubric_weights` → `proof_public_inputs`, `poseidon_commitment`, `final_score`, `proof_path`.
+5. Persist `evaluations` row: `criterion_scores_json` (raw, from step 2), `witness_hash`, `proof_public_inputs_json` + `poseidon_commitment` (from step 4, EZKL's own values), `final_score` (from step 4), `proof_path`.
 6. Once persisted, generate the scorecard PDF (`scorecardService.js`) → `scorecard_hash`, `scorecard_token`.
 
 This document is the single source of truth both services build against — if either side needs to deviate, update this file first.

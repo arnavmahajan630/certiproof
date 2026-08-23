@@ -172,6 +172,10 @@ export default function Student({ onViewVerification }) {
                   ) : null
                 )}
               </div>
+              <p className="muted" style={{ fontSize: "0.76rem" }}>
+                Visible only to you and your teacher here — the public cryptographic proof never exposes
+                these scores, only a commitment to them.
+              </p>
             </>
           )}
 

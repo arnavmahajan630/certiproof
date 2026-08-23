@@ -43,6 +43,12 @@ class VerifyRequest(BaseModel):
     proof_path: str
 
 
+class RecomputeCommitmentRequest(BaseModel):
+    criterion_scores: list[float]
+    rubric_weights: list[float]
+    tag: str | None = None
+
+
 def _validate_vec(name: str, v: list[float]):
     if len(v) != MAX_CRITERIA:
         raise HTTPException(
@@ -92,6 +98,28 @@ def ezkl_prove(req: ProveRequest):
     except Exception as e:
         raise HTTPException(status_code=500, detail={"error": "proving_failure", "detail": str(e)})
     return result
+
+
+@router.post("/ezkl/recompute-commitment")
+def ezkl_recompute_commitment(req: RecomputeCommitmentRequest):
+    """Eval 1.5: independently recompute Poseidon(criterion_scores ++ rubric_weights)
+    from arbitrary (typically DB-stored) values — the Gateway's /verify calls this
+    with the stored values and compares against the proof's own embedded commitment
+    (see /ezkl/verify's `embedded_poseidon_commitment`) and/or the stored
+    `poseidon_commitment` column."""
+    _validate_vec("criterion_scores", req.criterion_scores)
+    _validate_vec("rubric_weights", req.rubric_weights)
+    if not zk.circuit_is_ready():
+        raise HTTPException(
+            status_code=503,
+            detail={"error": "circuit_not_ready", "detail": "EZKL circuit not built"},
+        )
+    tag = req.tag or uuid.uuid4().hex
+    try:
+        commitment = zk.recompute_poseidon_commitment(req.criterion_scores, req.rubric_weights, tag=tag)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail={"error": "commitment_recompute_failure", "detail": str(e)})
+    return {"poseidon_commitment": commitment}
 
 
 @router.post("/ezkl/verify")

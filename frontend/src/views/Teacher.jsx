@@ -487,6 +487,10 @@ function BatchReviewPanel({ teacherId }) {
                           ) : null
                         )}
                       </div>
+                      <p className="muted" style={{ fontSize: "0.76rem" }}>
+                        Visible here via your authenticated batch review — the public cryptographic proof
+                        never exposes these scores, only a commitment to them.
+                      </p>
                     </>
                   )}
 

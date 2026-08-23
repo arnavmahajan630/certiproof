@@ -24,7 +24,8 @@ CREATE TABLE IF NOT EXISTS evaluations (
   submission_id TEXT NOT NULL REFERENCES submissions(submission_id),
   criterion_scores_json TEXT NOT NULL,     -- Zone 1's raw output, exact JSON string as received (see hashing.js)
   witness_hash TEXT NOT NULL,              -- sha256(criterion_scores_json), committed BEFORE Zone 2 runs
-  proof_public_inputs_json TEXT,           -- EZKL's own rescaled_inputs/rescaled_outputs, verbatim from /ezkl/prove
+  proof_public_inputs_json TEXT,           -- EZKL's own public outputs, verbatim from /ezkl/prove (no rescaled_inputs since Eval 1.5 -- see poseidon_commitment)
+  poseidon_commitment TEXT,                -- Eval 1.5: EZKL's own commitment of the (now-private) criterion_scores++rubric_weights input, verbatim from /ezkl/prove
   final_score REAL,                        -- from /ezkl/prove's proof_public_inputs, never recomputed
   proof_path TEXT,
   proof_status TEXT,

@@ -8,10 +8,12 @@ It's a two-zone grading pipeline (real semantic matching off-circuit, a small ag
 
 | Claim | Mechanism | Covers |
 |---|---|---|
-| "This final score is exactly what you get from running the certified aggregator on these exact per-criterion scores and weights" | EZKL zero-knowledge proof, `criterion_scores`/`rubric_weights`/`final_score` as public inputs | The math. Tamper with any of these after the fact and the proof no longer matches. |
+| "This final score is exactly what you get from running the certified aggregator on these exact per-criterion scores and weights" | EZKL zero-knowledge proof — `final_score` public, `criterion_scores`/`rubric_weights` private with a Poseidon `poseidon_commitment` exposed as a public output instead (Eval 1.5) | The math. Tamper with any of these after the fact and the recomputed commitment/output no longer matches. |
 | "Those per-criterion scores are the genuine, unaltered output of the real semantic-matching step on the real answer" | `witness_hash` — committed to an append-only, hash-linked audit chain the instant Zone 1 finishes, *before* proving even starts | The provenance. A proof alone can't distinguish genuine scores from a compromised proving step's fabricated-but-internally-consistent ones; this closes that gap. |
 
 Both checks run at verification time; both have to pass. This two-part split — not one bigger proof — is the actual design decision here, and it's deliberate: current ZK tooling can't put a ~278M-parameter semantic model inside a provable circuit at reasonable cost, so the real judgment happens off-circuit (reproducible, not proven) and only the aggregation is proven. See `docs/judge_qa_prep.md` for the fuller reasoning.
+
+**Eval 1.5 privacy upgrade:** per-criterion scores were originally public EZKL inputs — deliberate and defensible, but not ideal. As of this migration, they're private, with only a Poseidon commitment made public. Confirmed live against the actual installed EZKL version (`plan/Poseidon_PLAN.md`'s own instruction: verify, don't assume) that per-input visibility mixing isn't supported by this EZKL Python binding, so `rubric_weights` ended up committed alongside `criterion_scores` rather than staying separately public — a strict privacy superset of the original design, not a compromise.
 
 **Explicitly not covered, by design, not oversight:** whether the semantic judgment itself was *correct* (Zone 1 is an off-the-shelf, unfine-tuned reranker — reproducible, not a proof of grading accuracy), and whether an OCR'd answer sheet was genuinely transcribed by the claimed model (that path is a disclosed convenience feature, trusted at the same level a typed answer already is — see the Q&A in `docs/judge_qa_prep.md`).
 
@@ -158,11 +160,11 @@ Works against either Docker or local dev — these just talk to whatever's liste
 | 2 | Zone 1 model/config swapped after certification | `zone1_model_hash` mismatch |
 | 3 | Answer altered after submission | `input_hash` mismatch |
 | 4 | Recorded final score edited in the DB | proof's embedded public output no longer matches |
-| 5 | Stored criterion scores edited after proving | proof's embedded public inputs no longer match |
+| 5 | Stored criterion scores edited after proving | recomputed `poseidon_commitment` no longer matches the proof's embedded commitment |
 | 6 | **Criterion scores fabricated at the proving step itself** | proof verifies structurally fine, but the independently-committed `witness_hash` doesn't match — *the one to lead with; this is what the two-part design is for* |
 | 7 | Proof artifact corrupted/forged | EZKL verifier rejects outright |
 | 8 | Historical audit-chain row edited | hash-link verification finds the first broken link |
-| 9 | Evaluation re-associated with a different (also validly certified) batch | `rubric_binding` check — the proven rubric weights don't match the batch it's now linked to |
+| 9 | Evaluation re-associated with a different (also validly certified) batch | `poseidon_commitment` check — recomputed against the batch's *current* rubric weights, no longer matches |
 | 10 | Scorecard PDF edited after issuance | re-uploaded file's SHA-256 no longer matches `scorecard_hash` recorded at generation time |
 
 Full one-line-each version with more context: `docs/judge_qa_prep.md`.

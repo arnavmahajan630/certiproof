@@ -51,14 +51,15 @@ async function submitAndEvaluate({ batchId, studentId, answerText, inputSource, 
   const evaluatedAt = new Date().toISOString();
   db.prepare(
     `INSERT INTO evaluations
-       (evaluation_id, submission_id, criterion_scores_json, witness_hash, proof_public_inputs_json, final_score, proof_path, proof_status, evaluated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+       (evaluation_id, submission_id, criterion_scores_json, witness_hash, proof_public_inputs_json, poseidon_commitment, final_score, proof_path, proof_status, evaluated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
     evaluationId,
     submissionId,
     zone1Raw,
     witnessHash,
     JSON.stringify(proveResult.proof_public_inputs),
+    proveResult.poseidon_commitment,
     proveResult.final_score,
     proveResult.proof_path,
     "proved",
