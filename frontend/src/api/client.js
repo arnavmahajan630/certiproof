@@ -73,6 +73,10 @@ export const api = {
     }),
   getSubmission: (submissionId) =>
     req(`/student/submissions/${submissionId}`, { headers: withRole("student") }),
+  lookupStudentEvaluations: (studentId) =>
+    req(`/student/evaluations?${new URLSearchParams({ student_id: studentId })}`, {
+      headers: withRole("student"),
+    }),
   scorecardUrl: (evaluationId) => `${BASE}/student/evaluations/${evaluationId}/scorecard`,
   verifyScorecard: (formData) =>
     req("/student/verify-scorecard", {

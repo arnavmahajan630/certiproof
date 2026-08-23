@@ -42,6 +42,38 @@ router.get("/submissions/:submission_id", (req, res) => {
   res.json({ submission, evaluation: evaluation || null });
 });
 
+// GET /student/evaluations?student_id=... — student-facing lookup. Answer text and
+// cryptographic internals are omitted; the student only needs score + timestamps.
+router.get("/evaluations", requireRole("student"), (req, res) => {
+  const studentId = String(req.query.student_id || "").trim();
+  if (!studentId) {
+    return res.status(422).json({ error: "missing_student_id", detail: "student_id is required" });
+  }
+
+  const evaluations = db
+    .prepare(
+      `SELECT
+         s.submission_id,
+         s.batch_id,
+         s.student_id,
+         s.input_source,
+         s.submitted_at,
+         e.evaluation_id,
+         e.final_score,
+         e.proof_status,
+         e.evaluated_at,
+         e.scorecard_generated_at,
+         e.criterion_scores_json
+       FROM submissions s
+       LEFT JOIN evaluations e ON e.submission_id = s.submission_id
+       WHERE s.student_id = ?
+       ORDER BY s.submitted_at DESC`
+    )
+    .all(studentId);
+
+  res.json({ student_id: studentId, evaluations });
+});
+
 // GET /student/evaluations/:evaluation_id/scorecard — download the PDF.
 router.get("/evaluations/:evaluation_id/scorecard", (req, res) => {
   const evaluation = db.prepare("SELECT * FROM evaluations WHERE evaluation_id = ?").get(req.params.evaluation_id);
