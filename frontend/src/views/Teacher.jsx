@@ -19,6 +19,7 @@ function scoreBand(score) {
 
 export default function Teacher() {
   const [teacherId, setTeacherId] = useState("ms_kamble");
+  const [batchId, setBatchId] = useState("");
 
   return (
     <div>
@@ -34,14 +35,14 @@ export default function Teacher() {
         </label>
       </div>
 
-      <CertifyPanel teacherId={teacherId} />
-      <UploadSheetPanel teacherId={teacherId} />
-      <BatchReviewPanel teacherId={teacherId} />
+      <CertifyPanel teacherId={teacherId} onCertified={setBatchId} />
+      <UploadSheetPanel teacherId={teacherId} batchId={batchId} setBatchId={setBatchId} />
+      <BatchReviewPanel teacherId={teacherId} batchId={batchId} setBatchId={setBatchId} />
     </div>
   );
 }
 
-function CertifyPanel({ teacherId }) {
+function CertifyPanel({ teacherId, onCertified }) {
   const [criteria, setCriteria] = useState([emptyCriterion()]);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null);
@@ -65,6 +66,7 @@ function CertifyPanel({ teacherId }) {
         }));
       const res = await api.certifyBatch({ rubric: { criteria: cleanCriteria } }, teacherId);
       setResult(res);
+      if (res.batch_id) onCertified?.(res.batch_id);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -146,8 +148,7 @@ function CertifyPanel({ teacherId }) {
   );
 }
 
-function UploadSheetPanel({ teacherId }) {
-  const [batchId, setBatchId] = useState("");
+function UploadSheetPanel({ teacherId, batchId, setBatchId }) {
   const [studentId, setStudentId] = useState("");
   const [file, setFile] = useState(null);
   const [dragActive, setDragActive] = useState(false);
@@ -190,9 +191,12 @@ function UploadSheetPanel({ teacherId }) {
 
     try {
       const fd = new FormData();
-      fd.append("student_id", studentId);
+      const cleanBatchId = batchId.replace(/\s+/g, "");
+      const cleanStudentId = studentId.replace(/\s+/g, "");
+      fd.append("student_id", cleanStudentId);
+      fd.append("batch_id", cleanBatchId);
       fd.append("file", file);
-      const data = await api.uploadAnswerSheet(batchId, fd, teacherId);
+      const data = await api.uploadAnswerSheet(cleanBatchId, fd, teacherId);
       clearInterval(timerRef.current);
       setStepIndex(OCR_STEPS.length);
       setResult(data);
@@ -223,7 +227,13 @@ function UploadSheetPanel({ teacherId }) {
       <div className="row">
         <label style={{ flex: 1, minWidth: 200 }}>
           Batch ID
-          <input type="text" value={batchId} onChange={(e) => setBatchId(e.target.value)} disabled={processing} />
+          <input
+            type="text"
+            value={batchId}
+            onChange={(e) => setBatchId(e.target.value)}
+            placeholder="filled after you certify, or paste a batch id"
+            disabled={processing}
+          />
         </label>
         <label style={{ flex: 1, minWidth: 200 }}>
           Student ID
@@ -324,8 +334,7 @@ function UploadSheetPanel({ teacherId }) {
   );
 }
 
-function BatchReviewPanel({ teacherId }) {
-  const [batchId, setBatchId] = useState("");
+function BatchReviewPanel({ teacherId, batchId, setBatchId }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [submissions, setSubmissions] = useState(null);
@@ -379,7 +388,7 @@ function BatchReviewPanel({ teacherId }) {
       <form className="row" onSubmit={load}>
         <label style={{ flex: 1, minWidth: 260 }}>
           Batch ID
-          <input type="text" value={batchId} onChange={(e) => setBatchId(e.target.value)} placeholder="paste batch id" />
+          <input type="text" value={batchId} onChange={(e) => setBatchId(e.target.value)} placeholder="filled after you certify, or paste a batch id" />
         </label>
         <button className="primary" type="submit" disabled={loading || !batchId}>
           {loading ? "Loading..." : "Load Batch"}

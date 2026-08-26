@@ -5,7 +5,7 @@ const db = require("../db/client");
 const ml = require("../services/mlWorkerClient");
 const auditChain = require("../services/auditChain");
 const evaluationPipeline = require("../services/evaluationPipeline");
-const { sha256Hex, sha256Buffer, newId } = require("../services/hashing");
+const { sha256Hex, sha256Buffer, newId, normalizeId } = require("../services/hashing");
 const { requireRole } = require("../middleware/roleAuth");
 
 const router = express.Router();
@@ -53,22 +53,29 @@ router.post("/batches", async (req, res) => {
 
 // GET /teacher/batches/:batch_id/submissions — list for review.
 router.get("/batches/:batch_id/submissions", (req, res) => {
+  const batchId = normalizeId(req.params.batch_id);
   const rows = db
     .prepare(
       `SELECT s.*, e.evaluation_id, e.final_score, e.proof_status, e.criterion_scores_json, e.witness_hash
        FROM submissions s LEFT JOIN evaluations e ON e.submission_id = s.submission_id
        WHERE s.batch_id = ? ORDER BY s.submitted_at ASC`
     )
-    .all(req.params.batch_id);
+    .all(batchId);
   res.json({ submissions: rows });
 });
 
 // POST /teacher/submissions/:batch_id/upload-answer-sheet — OCR ingestion (plan Part C).
 router.post("/submissions/:batch_id/upload-answer-sheet", upload.single("file"), async (req, res) => {
-  const { batch_id } = req.params;
-  const { student_id } = req.body;
+  const batch_id = normalizeId(req.body?.batch_id) || normalizeId(req.params.batch_id);
+  const student_id = normalizeId(req.body?.student_id);
   if (!req.file) return res.status(422).json({ error: "missing_file", detail: "file is required" });
   if (!student_id) return res.status(422).json({ error: "missing_student_id" });
+  if (!batch_id) return res.status(422).json({ error: "missing_batch_id" });
+
+  const batch = db.prepare("SELECT batch_id FROM exam_batches WHERE batch_id = ?").get(batch_id);
+  if (!batch) {
+    return res.status(404).json({ error: "batch_not_found", detail: `No certified batch with id '${batch_id}'` });
+  }
 
   const answerSheetHash = sha256Buffer(req.file.buffer);
 
@@ -101,7 +108,9 @@ router.post("/submissions/:batch_id/upload-answer-sheet", upload.single("file"),
     });
     res.status(201).json({ ...result, ocr_raw_response_hash: ocrResult.ocr_raw_response_hash, transcribed_text: ocrResult.answer_text });
   } catch (e) {
-    if (e.code === "BATCH_NOT_FOUND") return res.status(404).json({ error: "batch_not_found" });
+    if (e.code === "BATCH_NOT_FOUND") {
+      return res.status(404).json({ error: "batch_not_found", detail: `No certified batch with id '${batch_id}'` });
+    }
     res.status(502).json({ error: "evaluation_failure", detail: e.message });
   }
 });

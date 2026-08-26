@@ -8,6 +8,7 @@ const evaluationPipeline = require("../services/evaluationPipeline");
 const verifyService = require("../services/verifyService");
 const scorecardService = require("../services/scorecardService");
 const { requireRole } = require("../middleware/roleAuth");
+const { normalizeId } = require("../services/hashing");
 
 const router = express.Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
@@ -16,7 +17,9 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 
 // returns once the full pipeline (Zone1 -> witness commit -> Zone2/prove -> persist ->
 // scorecard) has completed.
 router.post("/submissions", requireRole("student"), async (req, res) => {
-  const { batch_id, student_id, answer_text } = req.body;
+  const batch_id = normalizeId(req.body.batch_id);
+  const student_id = normalizeId(req.body.student_id);
+  const { answer_text } = req.body;
   if (!batch_id || !student_id || !answer_text) {
     return res.status(422).json({ error: "missing_fields", detail: "batch_id, student_id, answer_text are required" });
   }
@@ -29,7 +32,9 @@ router.post("/submissions", requireRole("student"), async (req, res) => {
     });
     res.status(201).json(result);
   } catch (e) {
-    if (e.code === "BATCH_NOT_FOUND") return res.status(404).json({ error: "batch_not_found" });
+    if (e.code === "BATCH_NOT_FOUND") {
+      return res.status(404).json({ error: "batch_not_found", detail: `No certified batch with id '${batch_id}'` });
+    }
     res.status(502).json({ error: "evaluation_failure", detail: e.message });
   }
 });
@@ -45,7 +50,7 @@ router.get("/submissions/:submission_id", (req, res) => {
 // GET /student/evaluations?student_id=... — student-facing lookup. Answer text and
 // cryptographic internals are omitted; the student only needs score + timestamps.
 router.get("/evaluations", requireRole("student"), (req, res) => {
-  const studentId = String(req.query.student_id || "").trim();
+  const studentId = normalizeId(req.query.student_id);
   if (!studentId) {
     return res.status(422).json({ error: "missing_student_id", detail: "student_id is required" });
   }

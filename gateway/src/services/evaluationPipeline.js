@@ -1,13 +1,15 @@
 const db = require("../db/client");
 const ml = require("./mlWorkerClient");
 const auditChain = require("./auditChain");
-const { sha256Hex, witnessHashFromRawJson, newId } = require("./hashing");
+const { sha256Hex, witnessHashFromRawJson, newId, normalizeId } = require("./hashing");
 const scorecardService = require("./scorecardService");
 
 // Shared evaluation flow (api_contract.md "Evaluation pipeline" section). Order is
 // load-bearing — do not reorder, in particular do not call /ezkl/prove before the
 // witness_hash is committed.
 async function submitAndEvaluate({ batchId, studentId, answerText, inputSource, answerSheetHash }) {
+  batchId = normalizeId(batchId);
+  studentId = normalizeId(studentId);
   const batch = db.prepare("SELECT * FROM exam_batches WHERE batch_id = ?").get(batchId);
   if (!batch) {
     const err = new Error(`batch ${batchId} not found`);

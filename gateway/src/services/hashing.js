@@ -25,4 +25,10 @@ function newId(prefix) {
   return `${prefix}_${crypto.randomUUID()}`;
 }
 
-module.exports = { sha256Hex, witnessHashFromRawJson, sha256Buffer, randomToken, newId };
+// Batch/student/eval ids are copied from word-broken mono displays. A visual wrap
+// often becomes a newline in the clipboard, then a space inside <input type="text">.
+function normalizeId(id) {
+  return String(id ?? "").replace(/\s+/g, "");
+}
+
+module.exports = { sha256Hex, witnessHashFromRawJson, sha256Buffer, randomToken, newId, normalizeId };
