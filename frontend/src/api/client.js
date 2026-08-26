@@ -53,6 +53,13 @@ export const api = {
       headers: withRole("teacher", actorId),
       body: JSON.stringify({ ...payload, certifiedBy: actorId }),
     }),
+  listQuestions: () => req("/teacher/questions", { headers: withRole("teacher") }),
+  gradeTypedAnswer: (batchId, payload, actorId) =>
+    req(`/teacher/submissions/${pathId(batchId)}/typed-answer`, {
+      method: "POST",
+      headers: withRole("teacher", actorId),
+      body: JSON.stringify(payload),
+    }),
   listBatchSubmissions: (batchId) =>
     req(`/teacher/batches/${pathId(batchId)}/submissions`, { headers: withRole("teacher") }),
   uploadAnswerSheet: (batchId, formData, actorId) =>

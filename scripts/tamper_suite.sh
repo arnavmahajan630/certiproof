@@ -2,7 +2,7 @@
 # CertiProof tamper suite — scripted, not eyeballed once (per plan Phase 2/7).
 # Exercises all 10 tamper vectors (docs/judge_qa_prep.md) against the LIVE
 # Gateway + ML-Worker over real HTTP: score, witness-substitution, proof
-# corruption, input, scorecard, Zone1/Zone2 model drift, rubric edit,
+# corruption, input, scorecard, embedder/circuit drift, rubric edit,
 # wrong-batch re-association, and audit-chain record tamper.
 #
 # Usage: ./tamper_suite.sh
@@ -31,7 +31,13 @@ check() {
 
 echo "=== Setup: certify batch + submit genuine answer ==="
 BATCH=$(curl -s -X POST $GW/teacher/batches -H 'Content-Type: application/json' -H 'X-Role: teacher' \
-  -d '{"rubric":{"criteria":[{"criterion_text":"Mentions sunlight","weight":1.0},{"criterion_text":"Mentions oxygen","weight":1.0}]},"certifiedBy":"tamper_suite"}')
+  -d '{"rubric":{"criteria":[
+    {"expectation":"Identifies carbon dioxide and water as the raw materials of photosynthesis."},
+    {"expectation":"States that chlorophyll absorbs sunlight or is required to capture light energy."},
+    {"expectation":"States that sunlight or light energy is essential for photosynthesis."},
+    {"expectation":"Identifies glucose or carbohydrate as the food product formed."},
+    {"expectation":"Identifies oxygen as a by-product that is released."}
+  ]},"certifiedBy":"tamper_suite"}')
 BATCH_ID=$(echo "$BATCH" | python3 -c "import json,sys;print(json.load(sys.stdin)['batch_id'])")
 
 SUB=$(curl -s -X POST $GW/student/submissions -H 'Content-Type: application/json' -H 'X-Role: student' \
@@ -45,16 +51,15 @@ check "baseline valid" "True" "$(curl -s "$GW/verify?evaluation_id=$EVAL_ID")"
 
 echo ""
 echo "=== Vector: score tamper (edit final_score in DB after proving) ==="
-sqlite3 "$DB" "UPDATE evaluations SET final_score = 99.9 WHERE evaluation_id = '$EVAL_ID';"
+ORIG_SCORE=$(sqlite3 "$DB" "SELECT final_score FROM evaluations WHERE evaluation_id='$EVAL_ID';")
+sqlite3 "$DB" "UPDATE evaluations SET final_score = 0 WHERE evaluation_id = '$EVAL_ID';"
 check "score tamper caught" "False" "$(curl -s "$GW/verify?evaluation_id=$EVAL_ID")"
-# restore
-ORIG_SCORE=$(sqlite3 "$DB" "SELECT json_extract(proof_public_inputs_json,'$.rescaled_outputs[0][0]') FROM evaluations WHERE evaluation_id='$EVAL_ID';")
 sqlite3 "$DB" "UPDATE evaluations SET final_score = $ORIG_SCORE WHERE evaluation_id = '$EVAL_ID';"
 check "score tamper restored -> valid again" "True" "$(curl -s "$GW/verify?evaluation_id=$EVAL_ID")"
 
 echo ""
-echo "=== Vector: witness-substitution (fabricate criterion_scores_json, leave proof untouched) ==="
-sqlite3 "$DB" "UPDATE evaluations SET criterion_scores_json = '{\"criterion_scores\":[0.99,0.99,0,0,0,0,0,0,0,0],\"rubric_weights\":[1.0,1.0,0,0,0,0,0,0,0,0]}' WHERE evaluation_id = '$EVAL_ID';"
+echo "=== Vector: witness-substitution (fabricate grade_result_json, leave proof untouched) ==="
+sqlite3 "$DB" "UPDATE evaluations SET grade_result_json = '{\"score\":5,\"decisions\":[],\"missing\":[]}' WHERE evaluation_id = '$EVAL_ID';"
 check "witness-substitution caught (proof itself still structurally valid)" "False" "$(curl -s "$GW/verify?evaluation_id=$EVAL_ID")"
 
 echo ""
@@ -100,7 +105,13 @@ echo "[SKIP] see gateway fork's live verification: scorecard_hash mismatch caugh
 echo ""
 echo "=== Setup 2: second batch + submission, for batch/model/chain-level vectors ==="
 BATCH2=$(curl -s -X POST $GW/teacher/batches -H 'Content-Type: application/json' -H 'X-Role: teacher' \
-  -d '{"rubric":{"criteria":[{"criterion_text":"Mentions sunlight","weight":1.0},{"criterion_text":"Mentions oxygen","weight":1.0}]},"certifiedBy":"tamper_suite"}')
+  -d '{"rubric":{"criteria":[
+    {"expectation":"Identifies carbon dioxide and water as the raw materials of photosynthesis."},
+    {"expectation":"States that chlorophyll absorbs sunlight or is required to capture light energy."},
+    {"expectation":"States that sunlight or light energy is essential for photosynthesis."},
+    {"expectation":"Identifies glucose or carbohydrate as the food product formed."},
+    {"expectation":"Identifies oxygen as a by-product that is released."}
+  ]},"certifiedBy":"tamper_suite"}')
 BATCH2_ID=$(echo "$BATCH2" | python3 -c "import json,sys;print(json.load(sys.stdin)['batch_id'])")
 SUB2=$(curl -s -X POST $GW/student/submissions -H 'Content-Type: application/json' -H 'X-Role: student' \
   -d "{\"batch_id\":\"$BATCH2_ID\",\"student_id\":\"tamper_stu2\",\"answer_text\":\"Sunlight and water combine with CO2 to make glucose and oxygen.\"}")
@@ -110,7 +121,7 @@ echo "batch2_id=$BATCH2_ID evaluation2_id=$EVAL2_ID"
 check "setup 2 baseline valid" "True" "$(curl -s "$GW/verify?evaluation_id=$EVAL2_ID")"
 
 echo ""
-echo "=== Vector: Zone 1 model drift (certified hash no longer matches live ML-Worker) ==="
+echo "=== Vector: embedder drift (certified hash no longer matches live ML-Worker) ==="
 ORIG_Z1=$(sqlite3 "$DB" "SELECT zone1_model_hash FROM exam_batches WHERE batch_id='$BATCH2_ID';")
 sqlite3 "$DB" "UPDATE exam_batches SET zone1_model_hash = 'deadbeef_tampered_zone1_hash' WHERE batch_id = '$BATCH2_ID';"
 check "zone1 model drift caught" "False" "$(curl -s "$GW/verify?evaluation_id=$EVAL2_ID")"
@@ -118,7 +129,7 @@ sqlite3 "$DB" "UPDATE exam_batches SET zone1_model_hash = '$ORIG_Z1' WHERE batch
 check "zone1 model drift restored -> valid again" "True" "$(curl -s "$GW/verify?evaluation_id=$EVAL2_ID")"
 
 echo ""
-echo "=== Vector: Zone 2 model drift (certified hash no longer matches live ML-Worker) ==="
+echo "=== Vector: scoring-head circuit drift (certified hash no longer matches live ML-Worker) ==="
 ORIG_Z2=$(sqlite3 "$DB" "SELECT zone2_model_hash FROM exam_batches WHERE batch_id='$BATCH2_ID';")
 sqlite3 "$DB" "UPDATE exam_batches SET zone2_model_hash = 'deadbeef_tampered_zone2_hash' WHERE batch_id = '$BATCH2_ID';"
 check "zone2 model drift caught" "False" "$(curl -s "$GW/verify?evaluation_id=$EVAL2_ID")"
@@ -128,7 +139,7 @@ check "zone2 model drift restored -> valid again" "True" "$(curl -s "$GW/verify?
 echo ""
 echo "=== Vector: rubric_json edited after certification (rubric_hash self-consistency) ==="
 ORIG_RUBRIC=$(sqlite3 "$DB" "SELECT rubric_json FROM exam_batches WHERE batch_id='$BATCH2_ID';")
-sqlite3 "$DB" "UPDATE exam_batches SET rubric_json = '{\"criteria\":[{\"criterion_text\":\"Mentions sunlight\",\"weight\":5.0},{\"criterion_text\":\"Mentions oxygen\",\"weight\":1.0}]}' WHERE batch_id = '$BATCH2_ID';"
+sqlite3 "$DB" "UPDATE exam_batches SET rubric_json = '{\"criteria\":[{\"expectation\":\"TAMPERED\"},{\"expectation\":\"x\"},{\"expectation\":\"x\"},{\"expectation\":\"x\"},{\"expectation\":\"x\"}]}' WHERE batch_id = '$BATCH2_ID';"
 check "rubric_json tamper caught" "False" "$(curl -s "$GW/verify?evaluation_id=$EVAL2_ID")"
 sqlite3 "$DB" "UPDATE exam_batches SET rubric_json = '$ORIG_RUBRIC' WHERE batch_id = '$BATCH2_ID';"
 check "rubric_json tamper restored -> valid again" "True" "$(curl -s "$GW/verify?evaluation_id=$EVAL2_ID")"
@@ -136,7 +147,13 @@ check "rubric_json tamper restored -> valid again" "True" "$(curl -s "$GW/verify
 echo ""
 echo "=== Vector: wrong-batch re-association (evaluation's proof doesn't match its linked batch's rubric weights) ==="
 BATCH3=$(curl -s -X POST $GW/teacher/batches -H 'Content-Type: application/json' -H 'X-Role: teacher' \
-  -d '{"rubric":{"criteria":[{"criterion_text":"Mentions sunlight","weight":3.0},{"criterion_text":"Mentions oxygen","weight":0.25}]},"certifiedBy":"tamper_suite"}')
+  -d '{"rubric":{"criteria":[
+    {"expectation":"Defines a reflex as a sudden, automatic or involuntary response to a stimulus."},
+    {"expectation":"States that a receptor detects the stimulus and generates a nerve impulse."},
+    {"expectation":"States that a sensory neuron carries the impulse to the spinal cord or central nervous system."},
+    {"expectation":"States that a motor neuron carries the impulse from the spinal cord to the effector."},
+    {"expectation":"States that the effector muscle responds, such as withdrawing the hand."}
+  ]},"certifiedBy":"tamper_suite"}')
 BATCH3_ID=$(echo "$BATCH3" | python3 -c "import json,sys;print(json.load(sys.stdin)['batch_id'])")
 sqlite3 "$DB" "UPDATE submissions SET batch_id = '$BATCH3_ID' WHERE submission_id = '$SUB2_ID';"
 check "wrong-batch re-association caught" "False" "$(curl -s "$GW/verify?evaluation_id=$EVAL2_ID")"
@@ -171,8 +188,7 @@ fi
 
 echo ""
 echo "=== Restore DB state for demo cleanliness ==="
-sqlite3 "$DB" "UPDATE evaluations SET criterion_scores_json = (SELECT criterion_scores_json FROM evaluations WHERE evaluation_id='$EVAL_ID') WHERE evaluation_id = '$EVAL_ID';"
-echo "(criterion_scores_json left tampered intentionally — this record now serves as the pre-baked 'tampered' demo record: $EVAL_ID)"
+echo "(grade_result_json on $EVAL_ID left tampered from the witness-substitution vector — use seed_demo_data.sh for a dedicated Break-It pair)"
 
 echo ""
 echo "=== RESULTS: $PASS passed, $FAIL failed ==="

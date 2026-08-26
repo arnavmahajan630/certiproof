@@ -12,20 +12,23 @@ GW=http://127.0.0.1:4000
 HERE="$(cd "$(dirname "$0")" && pwd)"
 OUT="$HERE/fixtures/demo_records.json"
 
+RUBRIC='{"rubric":{"reference":"Green plants prepare food by photosynthesis using carbon dioxide and water.","protected_terms":["CO2","O2"],"criteria":[
+  {"expectation":"Identifies carbon dioxide and water as the raw materials of photosynthesis."},
+  {"expectation":"States that chlorophyll absorbs sunlight or is required to capture light energy."},
+  {"expectation":"States that sunlight or light energy is essential for photosynthesis."},
+  {"expectation":"Identifies glucose or carbohydrate as the food product formed."},
+  {"expectation":"Identifies oxygen as a by-product that is released."}
+]},"certifiedBy":"demo_seed"}'
+
 echo "=== Certifying demo batch (Biology — photosynthesis) ==="
 BATCH=$(curl -s -X POST $GW/teacher/batches -H 'Content-Type: application/json' -H 'X-Role: teacher' \
-  -d '{"rubric":{"criteria":[
-        {"criterion_text":"Mentions sunlight as the energy source","weight":1.0},
-        {"criterion_text":"Mentions water and carbon dioxide as inputs","weight":1.0},
-        {"criterion_text":"Mentions glucose and oxygen as outputs","weight":1.0},
-        {"criterion_text":"Mentions chlorophyll or the chloroplast as the site of the reaction","weight":0.5}
-      ]},"certifiedBy":"demo_seed"}')
+  -d "$RUBRIC")
 BATCH_ID=$(echo "$BATCH" | python3 -c "import json,sys;print(json.load(sys.stdin)['batch_id'])")
 echo "batch_id=$BATCH_ID"
 
 echo ""
 echo "=== Record 1: CLEAN — genuine answer, untouched after proving ==="
-CLEAN_ANSWER="Photosynthesis is the process by which plants use sunlight as their energy source to convert water absorbed from the soil and carbon dioxide taken in from the air into glucose, releasing oxygen as a byproduct. This reaction takes place inside the chloroplast, using the green pigment chlorophyll to capture light energy."
+CLEAN_ANSWER="Plants make food by photosynthesis. They use carbon dioxide from air and water from the soil. Chlorophyll in leaves absorbs sunlight, and light energy is necessary. The food produced is glucose, and oxygen is released as a by-product."
 CLEAN_SUB=$(curl -s -X POST $GW/student/submissions -H 'Content-Type: application/json' -H 'X-Role: student' \
   -d "$(python3 -c "import json;print(json.dumps({'batch_id':'$BATCH_ID','student_id':'demo_clean_student','answer_text':'''$CLEAN_ANSWER'''}))")")
 CLEAN_EVAL_ID=$(echo "$CLEAN_SUB" | python3 -c "import json,sys;print(json.load(sys.stdin)['evaluation_id'])")
@@ -42,12 +45,9 @@ TAMPER_EVAL_ID=$(echo "$TAMPER_SUB" | python3 -c "import json,sys;print(json.loa
 ORIG_SCORE=$(echo "$TAMPER_SUB" | python3 -c "import json,sys;print(json.load(sys.stdin)['evaluation']['final_score'])")
 
 DB="$HERE/../gateway/data/certiproof.db"
-# fabricate criterion_scores_json as if a compromised proving step substituted
-# inflated scores -- the proof itself (generated against the ORIGINAL scores) stays
-# untouched and still verifies structurally fine on its own.
-sqlite3 "$DB" "UPDATE evaluations SET criterion_scores_json = '{\"criterion_scores\":[0.98,0.97,0.95,0.9,0,0,0,0,0,0],\"rubric_weights\":[1.0,1.0,1.0,0.5,0,0,0,0,0,0]}' WHERE evaluation_id = '$TAMPER_EVAL_ID';"
+sqlite3 "$DB" "UPDATE evaluations SET grade_result_json = '{\"score\":5,\"decisions\":[],\"missing\":[]}' WHERE evaluation_id = '$TAMPER_EVAL_ID';"
 
-echo "tampered evaluation_id=$TAMPER_EVAL_ID (original genuine final_score was $ORIG_SCORE; criterion_scores_json now fabricated)"
+echo "tampered evaluation_id=$TAMPER_EVAL_ID (original genuine final_score was $ORIG_SCORE; grade_result_json now fabricated)"
 curl -s "$GW/verify?evaluation_id=$TAMPER_EVAL_ID" | python3 -m json.tool
 
 python3 -c "
@@ -55,7 +55,7 @@ import json
 json.dump({
     'batch_id': '$BATCH_ID',
     'clean': {'evaluation_id': '$CLEAN_EVAL_ID', 'final_score': $CLEAN_SCORE, 'note': 'untouched, verifies clean'},
-    'tampered': {'evaluation_id': '$TAMPER_EVAL_ID', 'original_final_score': $ORIG_SCORE, 'note': 'witness-substitution vector: criterion_scores_json fabricated after proving; proof itself still structurally valid, witness_hash check catches it'}
+    'tampered': {'evaluation_id': '$TAMPER_EVAL_ID', 'original_final_score': $ORIG_SCORE, 'note': 'witness-substitution vector: grade_result_json fabricated after proving; proof itself still structurally valid, witness_hash check catches it'}
 }, open('$OUT', 'w'), indent=2)
 "
 echo ""

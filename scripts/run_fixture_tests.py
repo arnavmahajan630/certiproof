@@ -1,10 +1,10 @@
-"""Run all 15 (paper x scenario) fixtures through the LIVE system end-to-end and
+"""Run paper x scenario fixtures through the LIVE system end-to-end and
 record results to results_<timestamp>_test/.
 
 For each fixture:
-  1. Certify a batch for that paper's rubric (once per paper, reused across its 5 scenarios).
+  1. Certify a batch for that paper's 5-mark rubric (once per paper).
   2. Submit the fixture's ground-truth answer text via the real Student typed-answer
-     path (Zone1 -> witness_hash -> Zone2 -> EZKL prove, all live).
+     path (grade -> witness_hash -> EZKL prove, all live).
   3. Run /verify and confirm the resulting evaluation is valid.
   4. Also attempt the Teacher OCR-upload path with the corresponding rendered answer-sheet
      image, to record whether live OCR is available (it will cleanly fail with
@@ -38,7 +38,15 @@ def certify_batch(paper):
     r = requests.post(
         f"{GW}/teacher/batches",
         headers=TEACHER_HEADERS,
-        json={"rubric": {"criteria": paper["criteria"]}, "certifiedBy": "fixture_test_runner"},
+        json={
+            "rubric": {
+                "question_text": paper.get("question_text"),
+                "reference": paper.get("reference"),
+                "protected_terms": paper.get("protected_terms") or [],
+                "criteria": paper["criteria"],
+            },
+            "certifiedBy": "fixture_test_runner",
+        },
     )
     r.raise_for_status()
     return r.json()
@@ -135,7 +143,7 @@ def main():
             else:
                 fs = submission["evaluation"]["final_score"]
                 valid = verify_result["overall_valid"]
-                print(f"    final_score={fs:.2f}  overall_valid={valid}  ({elapsed:.1f}s)")
+                print(f"    final_score={fs}  overall_valid={valid}  ({elapsed:.1f}s)")
             if ocr_result:
                 oc_error = ocr_result["body"].get("error") if isinstance(ocr_result["body"], dict) else None
                 print(f"    ocr_upload: HTTP {ocr_result['status_code']} ({oc_error or 'ok'})")
@@ -150,7 +158,7 @@ def write_report(results, papers):
     lines = []
     lines.append(f"# Fixture Test Results — {TIMESTAMP}\n")
     lines.append(f"{len(results)} fixtures run against the live ML-Worker + Gateway "
-                  f"(Zone1 reranker -> witness_hash -> Zone2 MLP -> EZKL prove -> /verify), "
+                  f"(MiniLM grade -> witness_hash -> scoring-head EZKL prove -> /verify), "
                   f"all real, no mocks.\n")
 
     lines.append("## Results table\n")
@@ -160,7 +168,7 @@ def write_report(results, papers):
     for r in results:
         by_paper.setdefault(r["paper_id"], {})[r["scenario"]] = r
         score = r["submission"]["evaluation"]["final_score"] if r["submission"] else "ERROR"
-        score_str = f"{score:.2f}" if isinstance(score, (int, float)) else score
+        score_str = f"{int(round(score))}/5" if isinstance(score, (int, float)) else score
         valid = r["verify_result"]["overall_valid"] if r["verify_result"] else "—"
         ocr = r["ocr_upload_result"]
         ocr_body = ocr["body"] if ocr else {}
@@ -174,7 +182,7 @@ def write_report(results, papers):
     lines.append(f"**Correctness / tamper-evidence layer:** {'All' if all_valid else 'NOT all'} "
                   f"{len(results)} evaluations verified as valid (`overall_valid: true`) immediately "
                   f"after proving — expected, since none of these fixtures were tampered. This confirms "
-                  f"the full pipeline (Zone1 -> witness_hash -> Zone2 -> EZKL prove -> verify) runs "
+                  f"the full pipeline (grade -> witness_hash -> EZKL prove -> verify) runs "
                   f"correctly end-to-end across all three papers, not just the one used in earlier ad-hoc testing.\n")
 
     lines.append("**Semantic scoring quality — does the score ordering make sense per paper?**\n")
@@ -209,13 +217,9 @@ def write_report(results, papers):
     )
     lines.append("")
     lines.append(
-        "**Caveat on the semantic-ordering check:** `bge-reranker-base` is used off-the-shelf, "
-        "unfine-tuned (by design — see plan/hi-fancy-rain.md), and Zone 2 is trained on synthetic "
-        "data, not real graded answers. A 'sane' ordering here is evidence the two-zone pipeline is "
-        "wired correctly and roughly directionally sensible, not a claim of grading accuracy against "
-        "a human rubric — that grading-quality claim is explicitly out of scope for this build "
-        "(see plan Section 8 in the base architecture doc: the semantic judgment is reproducible, not "
-        "proven or claimed accurate)."
+        "**Caveat on the semantic-ordering check:** MiniLM + the five-bit scoring head are used as "
+        "shipped (no fine-tune). A 'sane' ordering here is evidence the pipeline is wired correctly "
+        "and roughly directionally sensible, not a claim of grading accuracy against a human rubric."
     )
 
     with open(os.path.join(RESULTS_DIR, "results.md"), "w") as f:

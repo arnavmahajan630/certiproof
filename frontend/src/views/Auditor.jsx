@@ -57,7 +57,8 @@ export default function Auditor({ initialEvaluationId }) {
 
   const CHECK_LABEL = {
     proof_validity: "ZK Proof",
-    poseidon_commitment: "Poseidon Commitment",
+    input_binding: "Input Binding",
+    poseidon_commitment: "Input Binding",
     witness_hash: "Witness Hash",
     model_rubric_commitment: "Model / Rubric Commitment",
     audit_chain_integrity: "Audit Chain Integrity",

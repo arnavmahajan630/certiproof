@@ -24,9 +24,8 @@ export default function LandingPage({ onSelectRole }) {
     <div className="landing">
       <h1>CertiProof</h1>
       <p className="subtitle">
-        Proof that an AI-graded exam score came from the certified model, on the exact answer, using the
-        exact rubric — checkable by anyone, from public data alone, without exposing the answer or the
-        model itself.
+        Proof that an AI-graded exam score came from the certified scoring head, on the exact answer,
+        using the exact five-mark rubric — checkable by anyone from public data.
       </p>
 
       <div className="role-grid">
@@ -40,11 +39,12 @@ export default function LandingPage({ onSelectRole }) {
       </div>
 
       <p className="landing-footnote">
-        A real zero-knowledge proof (EZKL/Halo2) binds the aggregation math; an independent, timestamped
-        commitment binds the score's provenance — the one gap a proof alone can't close. Tamper with the
-        model, score, proof, answer, or audit record and one of the two catches it. Nothing here is
-        simulated. Per-criterion scores never appear in the public proof — only a cryptographic commitment
-        to them does.
+        A real zero-knowledge proof (EZKL/Halo2) attests that a fixed five-mark scoring graph was applied
+        to MiniLM embeddings of the answer and rubric, producing five earned/not-earned bits and their sum.
+        An independent, timestamped witness hash binds that grade result before proving starts. Tamper with
+        the model, score, proof, answer, or audit record and one of the checks catches it. The proof does
+        not hide answer embeddings (they are public circuit inputs), and it does not prove OCR or transcript
+        accuracy.
       </p>
     </div>
   );

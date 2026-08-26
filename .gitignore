@@ -27,15 +27,14 @@ gateway/data/*.db-wal
 gateway/data/scorecards/
 
 # --- ML-Worker runtime/generated artifacts ---
-# zone2_weights.pt and zone2.onnx ARE committed (small, deterministic training
-# output, needed for the app to run without retraining) -- everything else
-# under app/models/ is regenerated automatically at container/process startup
-# or by scripts/*, so it's ignored:
-ml-worker/app/models/zone2_circuit/
-ml-worker/app/models/proofs/
-ml-worker/app/models/zone2_training_loss.png
+# MiniLM cache and EZKL circuit/proof files are regenerated at startup.
+ml-worker/app/models/scorer_circuit/*
+!ml-worker/app/models/scorer_circuit/.gitkeep
+ml-worker/app/models/proofs/*
+!ml-worker/app/models/proofs/.gitkeep
+ml-worker/app/models/grades/*
+!ml-worker/app/models/grades/.gitkeep
 ml-worker/.smoke/
-ml-worker/.poseidon_smoke/
 ml-worker/.test_proofs/
 ml-worker/smoke_test_artifacts/
 

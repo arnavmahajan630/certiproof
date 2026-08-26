@@ -16,7 +16,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
 
 # Run as a non-root user with UID/GID 1000 -- the common default first-user id on
-# Linux and macOS -- rather than root. app/models/{zone2_circuit,proofs} and
+# Linux and macOS -- rather than root. app/models/{scorer_circuit,proofs,grades} and
 # gateway/data are bind-mounted from the host (see docker-compose.yml, and
 # scripts/tamper_suite.sh which edits those files directly by host path); files a
 # root-owned container process creates there would be unwritable from the host
@@ -37,8 +37,8 @@ USER appuser
 
 EXPOSE 8001
 
-# First startup downloads BAAI/bge-reranker-base (~1.1GB) from Hugging Face and
-# builds the EZKL circuit for Zone 2 (settings->calibrate->compile->SRS->setup) --
+# First startup downloads all-MiniLM-L6-v2 from Hugging Face and
+# builds the EZKL circuit for the 5-bit scoring head (settings->calibrate->compile->SRS->setup) --
 # both are cached to volumes in docker-compose.yml so this only happens once.
 HEALTHCHECK --interval=10s --timeout=5s --start-period=240s --retries=30 \
   CMD python3 -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8001/health').status==200 else 1)"

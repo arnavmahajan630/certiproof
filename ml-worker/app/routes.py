@@ -1,41 +1,28 @@
 import asyncio
 import os
-import uuid
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from pydantic import BaseModel
 
+from app.grader import backend as grader
+from app.grader.ml.criterion_scorer import N_CRITERIA
 from app.ocr.gemini_client import GeminiNotConfigured, GeminiRequestFailed, NotAnAnswerSheet
 from app.ocr.gemini_client import transcribe as gemini_transcribe
-from app.zk import ezkl_pipeline as zk
-from app.zone1.encoder import MAX_CRITERIA, get_scorer
-from app.zone2 import infer as zone2_infer
 
 router = APIRouter()
 
-PROOF_DIR = os.path.join(os.path.dirname(__file__), "models", "proofs")
-os.makedirs(PROOF_DIR, exist_ok=True)
 
-
-class Criterion(BaseModel):
-    criterion_text: str
-    weight: float
-    reference_answer: str | None = None
-
-
-class Zone1Request(BaseModel):
-    answer_text: str
-    criteria: list[Criterion]
-
-
-class Zone2Request(BaseModel):
-    criterion_scores: list[float]
-    rubric_weights: list[float]
+class GradeRequest(BaseModel):
+    answer: str
+    criteria: list[str] | None = None
+    reference: str = ""
+    misconception_anchors: list[str | None] | None = None
+    extra_protected: list[str] | None = None
+    question_id: str | None = None
 
 
 class ProveRequest(BaseModel):
-    criterion_scores: list[float]
-    rubric_weights: list[float]
+    grade_id: str
     tag: str | None = None
 
 
@@ -43,108 +30,115 @@ class VerifyRequest(BaseModel):
     proof_path: str
 
 
-class RecomputeCommitmentRequest(BaseModel):
-    criterion_scores: list[float]
-    rubric_weights: list[float]
-    tag: str | None = None
+class RubricBindingRequest(BaseModel):
+    criteria: list[str]
+    reference: str = ""
+    misconception_anchors: list[str | None] | None = None
+    extra_protected: list[str] | None = None
 
 
-def _validate_vec(name: str, v: list[float]):
-    if len(v) != MAX_CRITERIA:
+def _require_five(criteria: list[str]):
+    if len(criteria) != N_CRITERIA:
         raise HTTPException(
             status_code=422,
-            detail={"error": "bad_input_shape", "detail": f"{name} must have exactly {MAX_CRITERIA} entries (padded)"},
+            detail={
+                "error": "bad_criteria_count",
+                "detail": f"exactly {N_CRITERIA} rubric expectations are required",
+            },
         )
-
-
-@router.post("/zone1/score")
-def zone1_score(req: Zone1Request):
-    if not (1 <= len(req.criteria) <= MAX_CRITERIA):
+    if any(not (c or "").strip() for c in criteria):
         raise HTTPException(
             status_code=422,
-            detail={"error": "bad_criteria_count", "detail": "criteria count must be 1..10"},
+            detail={"error": "empty_criterion", "detail": "all five rubric expectations must be non-empty"},
+        )
+
+
+@router.post("/grade")
+def grade(req: GradeRequest):
+    criteria = list(req.criteria or [])
+    reference = req.reference
+    anchors = req.misconception_anchors
+    extra = req.extra_protected
+    if req.question_id and (not criteria or not any((c or "").strip() for c in criteria)):
+        match = next((q for q in grader.questions() if q.get("question_id") == req.question_id), None)
+        if not match:
+            raise HTTPException(
+                status_code=404,
+                detail={"error": "unknown_question", "detail": req.question_id},
+            )
+        criteria = [item["expectation"] for item in match["criteria"]]
+        reference = reference or match.get("reference_answer") or ""
+        anchors = anchors or [item.get("misconception_anchor") or "" for item in match["criteria"]]
+        extra = extra or match.get("protected_terms") or []
+    _require_five(criteria)
+    if not (req.answer or "").strip():
+        raise HTTPException(
+            status_code=422,
+            detail={"error": "empty_answer", "detail": "answer is required"},
         )
     try:
-        scorer = get_scorer()
-        result = scorer.score(req.answer_text, [c.model_dump() for c in req.criteria])
-    except Exception as e:
-        raise HTTPException(status_code=500, detail={"error": "zone1_failure", "detail": str(e)})
-    return result
+        return grader.grade(
+            answer=req.answer,
+            criteria=criteria,
+            reference=reference or "",
+            misconception_anchors=anchors,
+            extra_protected=extra,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail={"error": "grade_rejected", "detail": str(exc)}) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail={"error": "grade_failure", "detail": str(exc)}) from exc
 
 
-@router.post("/zone2/evaluate")
-def zone2_evaluate(req: Zone2Request):
-    _validate_vec("criterion_scores", req.criterion_scores)
-    _validate_vec("rubric_weights", req.rubric_weights)
-    try:
-        final_score = zone2_infer.evaluate(req.criterion_scores, req.rubric_weights)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail={"error": "zone2_failure", "detail": str(e)})
-    return {"final_score": final_score}
-
-
-@router.post("/ezkl/prove")
-def ezkl_prove(req: ProveRequest):
-    _validate_vec("criterion_scores", req.criterion_scores)
-    _validate_vec("rubric_weights", req.rubric_weights)
-    if not zk.circuit_is_ready():
+@router.post("/prove")
+def prove(req: ProveRequest):
+    if not grader.circuit_is_ready():
         raise HTTPException(
             status_code=503,
-            detail={"error": "circuit_not_ready", "detail": "EZKL circuit not built — run build_circuit() at startup"},
+            detail={"error": "circuit_not_ready", "detail": "EZKL circuit not built yet"},
         )
-    tag = req.tag or uuid.uuid4().hex
     try:
-        result = zk.prove(req.criterion_scores, req.rubric_weights, PROOF_DIR, tag=tag)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail={"error": "proving_failure", "detail": str(e)})
-    return result
+        return grader.prove(req.grade_id, tag=req.tag)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail={"error": "unknown_grade", "detail": str(exc)}) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail={"error": "proving_failure", "detail": str(exc)}) from exc
 
 
-@router.post("/ezkl/recompute-commitment")
-def ezkl_recompute_commitment(req: RecomputeCommitmentRequest):
-    """Eval 1.5: independently recompute Poseidon(criterion_scores ++ rubric_weights)
-    from arbitrary (typically DB-stored) values — the Gateway's /verify calls this
-    with the stored values and compares against the proof's own embedded commitment
-    (see /ezkl/verify's `embedded_poseidon_commitment`) and/or the stored
-    `poseidon_commitment` column."""
-    _validate_vec("criterion_scores", req.criterion_scores)
-    _validate_vec("rubric_weights", req.rubric_weights)
-    if not zk.circuit_is_ready():
-        raise HTTPException(
-            status_code=503,
-            detail={"error": "circuit_not_ready", "detail": "EZKL circuit not built"},
-        )
-    tag = req.tag or uuid.uuid4().hex
-    try:
-        commitment = zk.recompute_poseidon_commitment(req.criterion_scores, req.rubric_weights, tag=tag)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail={"error": "commitment_recompute_failure", "detail": str(e)})
-    return {"poseidon_commitment": commitment}
-
-
-@router.post("/ezkl/verify")
-def ezkl_verify(req: VerifyRequest):
+@router.post("/verify")
+def verify(req: VerifyRequest):
     if not os.path.exists(req.proof_path):
         raise HTTPException(
             status_code=404,
             detail={"error": "proof_not_found", "detail": req.proof_path},
         )
-    return zk.verify(req.proof_path)
+    return grader.verify_proof(req.proof_path)
 
 
-@router.get("/zone2/model-hash")
-def zone2_model_hash():
-    if not zk.circuit_is_ready():
+@router.post("/recompute-rubric-binding")
+def recompute_rubric_binding(req: RubricBindingRequest):
+    _require_five(req.criteria)
+    return grader.recompute_rubric_binding(
+        criteria=req.criteria,
+        reference=req.reference,
+        misconception_anchors=req.misconception_anchors,
+        extra_protected=req.extra_protected,
+    )
+
+
+@router.get("/model-hash")
+def model_hash():
+    if not grader.circuit_is_ready():
         raise HTTPException(
             status_code=503,
             detail={"error": "circuit_not_ready", "detail": "EZKL circuit not built yet"},
         )
-    return {"zone2_model_hash": zk.read_model_hash()}
+    return grader.model_hashes()
 
 
-@router.get("/zone1/model-hash")
-def zone1_model_hash():
-    return {"zone1_model_hash": get_scorer().model_hash()}
+@router.get("/questions")
+def questions():
+    return {"questions": grader.questions()}
 
 
 @router.post("/ocr/transcribe")

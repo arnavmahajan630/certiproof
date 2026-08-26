@@ -22,6 +22,13 @@ function studentFacingCard(evaluationId) {
     student_id: submission.student_id,
     batch_id: submission.batch_id,
     final_score: evaluation.final_score,
+    grade_result: (() => {
+      try {
+        return JSON.parse(evaluation.grade_result_json || evaluation.criterion_scores_json || "null");
+      } catch {
+        return null;
+      }
+    })(),
     submitted_at: submission.submitted_at,
     evaluated_at: evaluation.evaluated_at,
     scorecard_generated_at: evaluation.scorecard_generated_at,
@@ -29,9 +36,8 @@ function studentFacingCard(evaluationId) {
   };
 }
 
-// POST /student/submissions — typed answer submission. Synchronous: the response only
-// returns once the full pipeline (Zone1 -> witness commit -> Zone2/prove -> persist ->
-// scorecard) has completed.
+// POST /student/submissions — typed answer. Synchronous: the response only
+// returns once grade -> witness commit -> prove -> persist -> scorecard has completed.
 router.post("/submissions", requireRole("student"), async (req, res) => {
   const batch_id = normalizeId(req.body.batch_id);
   const student_id = normalizeId(req.body.student_id);
@@ -84,7 +90,7 @@ router.get("/evaluations", requireRole("student"), (req, res) => {
          e.proof_status,
          e.evaluated_at,
          e.scorecard_generated_at,
-         e.criterion_scores_json
+         ${require("../db/client").gradeResultSelectSql("e")}
        FROM submissions s
        LEFT JOIN evaluations e ON e.submission_id = s.submission_id
        WHERE s.student_id = ?

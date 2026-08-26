@@ -2,6 +2,11 @@ const db = require("../db/client");
 const ml = require("./mlWorkerClient");
 const auditChain = require("./auditChain");
 const { sha256Hex } = require("./hashing");
+const { rubricToGradePayload } = require("./rubric");
+
+function gradeResultJson(evaluation) {
+  return evaluation.grade_result_json || evaluation.criterion_scores_json || "";
+}
 
 function getEvaluationBundle(evaluationId) {
   const evaluation = db.prepare("SELECT * FROM evaluations WHERE evaluation_id = ?").get(evaluationId);
@@ -11,10 +16,17 @@ function getEvaluationBundle(evaluationId) {
   return { evaluation, submission, batch };
 }
 
-// The check chain (doc 00 Section 8 / api_contract.md; poseidon_commitment added
-// by Eval 1.5, see plan/Poseidon_PLAN.md): proof_validity, poseidon_commitment,
-// witness_hash, model_rubric_commitment, audit_chain_integrity.
-// Returns { overall_valid, checks: [...], diff }.
+function derivedFinalScore(proofPublicInputs) {
+  const outputs = proofPublicInputs?.rescaled_outputs;
+  if (Array.isArray(outputs) && outputs.length >= 2 && outputs[1]?.length) {
+    return Math.round(Number(outputs[1][0]));
+  }
+  if (Array.isArray(outputs) && outputs[0]?.length) {
+    return Math.round(Number(outputs[0][outputs[0].length - 1]));
+  }
+  return null;
+}
+
 async function runVerification(evaluationId) {
   const bundle = getEvaluationBundle(evaluationId);
   const checks = [];
@@ -27,44 +39,29 @@ async function runVerification(evaluationId) {
       diff: null,
     };
   }
-  const { evaluation, submission, batch } = bundle;
+  const { evaluation, batch } = bundle;
 
-  // Check 1: proof validity — two sub-steps.
-  // (a) structural: does the proof file itself verify against the vk?
-  // (b) binding: does the DB's stored proof_public_inputs_json (final_score's
-  //     source, unaffected by Eval 1.5 -- inputs are private now, not this) match
-  //     what's actually embedded in that proof file (pretty_public_inputs)?
-  // Also captures `ezklVerifyResult` for check 2 (poseidon_commitment) below, so
-  // the ML-Worker's /ezkl/verify only gets called once per /verify request.
   let check1Passed = false;
   let check1Detail = null;
-  let ezklVerifyResult = null;
+  let verifyResult = null;
   try {
-    ezklVerifyResult = await ml.ezklVerify(evaluation.proof_path);
-    if (!ezklVerifyResult.verified) {
-      check1Detail = ezklVerifyResult.error || "proof failed structural verification";
+    verifyResult = await ml.verifyProof(evaluation.proof_path);
+    if (!verifyResult.verified) {
+      check1Detail = verifyResult.error || "proof failed structural verification";
     } else {
-      const storedOutputs = JSON.stringify(JSON.parse(evaluation.proof_public_inputs_json || "null"));
-      const embeddedOutputs = JSON.stringify({
-        rescaled_outputs: ezklVerifyResult.pretty_public_inputs.rescaled_outputs,
-      });
-      if (storedOutputs !== embeddedOutputs) {
+      const stored = JSON.parse(evaluation.proof_public_inputs_json || "null");
+      const embeddedOutputs = verifyResult.pretty_public_inputs?.rescaled_outputs ?? null;
+      if (JSON.stringify(stored?.rescaled_outputs ?? null) !== JSON.stringify(embeddedOutputs)) {
         check1Detail = "stored proof_public_inputs_json does not match values embedded in the proof file";
         diff = diff || {};
-        diff.proof_public_inputs = { expected: embeddedOutputs, found: storedOutputs };
+        diff.proof_public_inputs = { expected: embeddedOutputs, found: stored?.rescaled_outputs };
       } else {
-        // proof_public_inputs_json matches the proof file itself — but final_score is a
-        // separate denormalized column, written once at evaluation time from that same
-        // response. Re-derive it from proof_public_inputs_json and confirm the stored
-        // final_score wasn't independently edited after the fact (it's cheap to edit
-        // final_score alone while leaving proof_public_inputs_json untouched, and that
-        // must not silently pass).
         const parsedInputs = JSON.parse(evaluation.proof_public_inputs_json);
-        const derivedFinalScore = parseFloat(parsedInputs.rescaled_outputs[0][0]);
-        if (derivedFinalScore !== evaluation.final_score) {
+        const derived = derivedFinalScore(parsedInputs);
+        if (derived == null || Number(derived) !== Number(evaluation.final_score)) {
           check1Detail = "stored final_score does not match the value derived from proof_public_inputs_json";
           diff = diff || {};
-          diff.final_score = { expected: String(derivedFinalScore), found: String(evaluation.final_score) };
+          diff.final_score = { expected: String(derived), found: String(evaluation.final_score) };
         } else {
           check1Passed = true;
         }
@@ -75,83 +72,69 @@ async function runVerification(evaluationId) {
   }
   checks.push({ name: "proof_validity", passed: check1Passed, detail: check1Passed ? null : check1Detail });
 
-  // Check 2 (Eval 1.5, doc Poseidon_PLAN.md Section 3.4): poseidon_commitment.
-  // criterion_scores are no longer public EZKL inputs (Tier B -- the whole
-  // concatenated (criterion_scores ++ rubric_weights) input is hashed as one
-  // commitment; mixed per-input visibility isn't supported by this EZKL version,
-  // confirmed live -- see ezkl_pipeline.py's module docstring). This single check
-  // now covers what used to be two separate checks under public-input binding:
-  //   - proving-step fabrication (tamper vector 6): stored criterion_scores no
-  //     longer match what was actually proven.
-  //   - wrong-batch re-association (tamper vector 9): this evaluation's proof was
-  //     generated against a different batch's rubric_weights than the one it's
-  //     currently linked to.
-  // Both collapse into the same computation under Tier B (any change to either
-  // criterion_scores or rubric_weights changes the single combined commitment),
-  // so they're intentionally no longer reported as independently-triggerable
-  // checks the way the old public-input `rubric_binding` check was.
-  let poseidonCheckPassed = false;
-  let poseidonCheckDetail = null;
-  if (ezklVerifyResult?.verified) {
-    const embeddedCommitment = ezklVerifyResult?.embedded_poseidon_commitment;
-    if (!embeddedCommitment) {
-      poseidonCheckDetail = "proof file has no embedded Poseidon commitment (unexpected for an Eval 1.5 proof)";
-    } else if (embeddedCommitment !== evaluation.poseidon_commitment) {
-      poseidonCheckDetail = "stored poseidon_commitment does not match the commitment embedded in the proof file";
+  let bindingPassed = false;
+  let bindingDetail = null;
+  if (verifyResult?.verified) {
+    const storedPacked = evaluation.packed_inputs_hash;
+    const proofPacked = verifyResult.packed_inputs_hash;
+    if (!storedPacked) {
+      bindingDetail = "evaluation has no packed_inputs_hash";
+    } else if (!proofPacked) {
+      bindingDetail = "packed embeddings file next to the proof is missing — cannot bind public inputs";
+    } else if (proofPacked !== storedPacked) {
+      bindingDetail = "packed embeddings on disk do not match the hash stored at prove time";
       diff = diff || {};
-      diff.poseidon_commitment = { expected: embeddedCommitment, found: evaluation.poseidon_commitment };
+      diff.packed_inputs_hash = { expected: storedPacked, found: proofPacked };
     } else {
       try {
-        const scores = JSON.parse(evaluation.criterion_scores_json);
         const rubric = JSON.parse(batch.rubric_json);
-        const currentRubricWeights = rubric.criteria.map((c) => Number(c.weight));
-        while (currentRubricWeights.length < 10) currentRubricWeights.push(0);
-
-        const recomputed = await ml.ezklRecomputeCommitment(
-          scores.criterion_scores,
-          currentRubricWeights,
-          `verify_${evaluationId}`
-        );
-        if (recomputed.poseidon_commitment !== embeddedCommitment) {
-          poseidonCheckDetail =
-            "the proven commitment doesn't match what's expected from the currently-stored scores and this batch's rubric — possible score tampering or wrong-batch re-association";
+        const payload = rubricToGradePayload(rubric, "");
+        const recomputed = await ml.recomputeRubricBinding({
+          criteria: payload.criteria,
+          reference: payload.reference,
+          misconception_anchors: payload.misconception_anchors,
+          extra_protected: payload.extra_protected,
+        });
+        if (recomputed.rubric_binding_hash !== evaluation.rubric_binding_hash) {
+          bindingDetail =
+            "the proven rubric binding does not match this batch's current rubric — possible score tampering or wrong-batch re-association";
           diff = diff || {};
-          diff.poseidon_commitment = { expected: embeddedCommitment, found: recomputed.poseidon_commitment };
+          diff.rubric_binding_hash = {
+            expected: evaluation.rubric_binding_hash,
+            found: recomputed.rubric_binding_hash,
+          };
         } else {
-          poseidonCheckPassed = true;
+          bindingPassed = true;
         }
       } catch (e) {
-        poseidonCheckDetail = `could not recompute commitment: ${e.message}`;
+        bindingDetail = `could not recompute rubric binding: ${e.message}`;
       }
     }
   } else {
-    poseidonCheckDetail = "skipped — proof did not structurally verify (see proof_validity)";
+    bindingDetail = "skipped — proof did not structurally verify (see proof_validity)";
   }
-  checks.push({ name: "poseidon_commitment", passed: poseidonCheckPassed, detail: poseidonCheckPassed ? null : poseidonCheckDetail });
+  checks.push({ name: "input_binding", passed: bindingPassed, detail: bindingPassed ? null : bindingDetail });
 
-  // Check 3: witness_hash — re-hash the exact stored criterion_scores_json string bytes.
-  const recomputedWitnessHash = sha256Hex(evaluation.criterion_scores_json);
-  const check2Passed = recomputedWitnessHash === evaluation.witness_hash;
-  if (!check2Passed) {
+  const storedGrade = gradeResultJson(evaluation);
+  const recomputedWitnessHash = sha256Hex(storedGrade);
+  const witnessPassed = recomputedWitnessHash === evaluation.witness_hash;
+  if (!witnessPassed) {
     diff = diff || {};
     diff.witness_hash = { expected: evaluation.witness_hash, found: recomputedWitnessHash };
   }
   checks.push({
     name: "witness_hash",
-    passed: check2Passed,
-    detail: check2Passed ? null : "hash(stored criterion_scores) does not match the witness_hash committed before proving",
+    passed: witnessPassed,
+    detail: witnessPassed ? null : "hash(stored grade result) does not match the witness_hash committed before proving",
   });
 
-  // Check 4: model/rubric commitment — compare batch's certified hashes against
-  // what's currently reported live by the ML-Worker (drift-from-certified detection),
-  // plus rubric_hash self-consistency (catches rubric_json edited in place after certification).
   let check3Passed = false;
   let check3Detail = null;
   try {
-    const [z1, z2] = await Promise.all([ml.zone1ModelHash(), ml.zone2ModelHash()]);
+    const hashes = await ml.modelHash();
     const mismatches = [];
-    if (z1.zone1_model_hash !== batch.zone1_model_hash) mismatches.push("zone1_model_hash");
-    if (z2.zone2_model_hash !== batch.zone2_model_hash) mismatches.push("zone2_model_hash");
+    if (hashes.zone1_model_hash !== batch.zone1_model_hash) mismatches.push("embedder_hash");
+    if (hashes.zone2_model_hash !== batch.zone2_model_hash) mismatches.push("circuit_hash");
     const recomputedRubricHash = sha256Hex(batch.rubric_json);
     if (recomputedRubricHash !== batch.rubric_hash) {
       mismatches.push("rubric_hash");
@@ -161,11 +144,11 @@ async function runVerification(evaluationId) {
     if (mismatches.length > 0) {
       check3Detail = `drifted from certification: ${mismatches.join(", ")}`;
       diff = diff || {};
-      if (mismatches.includes("zone1_model_hash")) {
-        diff.zone1_model_hash = { expected: batch.zone1_model_hash, found: z1.zone1_model_hash };
+      if (mismatches.includes("embedder_hash")) {
+        diff.zone1_model_hash = { expected: batch.zone1_model_hash, found: hashes.zone1_model_hash };
       }
-      if (mismatches.includes("zone2_model_hash")) {
-        diff.zone2_model_hash = { expected: batch.zone2_model_hash, found: z2.zone2_model_hash };
+      if (mismatches.includes("circuit_hash")) {
+        diff.zone2_model_hash = { expected: batch.zone2_model_hash, found: hashes.zone2_model_hash };
       }
     } else {
       check3Passed = true;
@@ -175,13 +158,6 @@ async function runVerification(evaluationId) {
   }
   checks.push({ name: "model_rubric_commitment", passed: check3Passed, detail: check3Detail });
 
-  // (Eval 1.5 note: the old check here, "rubric_binding", read rubric_weights back
-  // out of public proof data to catch wrong-batch re-association. Under Tier B that
-  // data is private now -- the same tamper is caught by the poseidon_commitment
-  // check above instead, which recomputes against the batch's *current* rubric
-  // weights. See that check's comment for why the two collapsed into one.)
-
-  // Check 5: audit chain integrity, up to this entry.
   const integrity = auditChain.verifyChainIntegrity();
   checks.push({
     name: "audit_chain_integrity",
@@ -193,8 +169,6 @@ async function runVerification(evaluationId) {
   return { overall_valid, checks, diff: overall_valid ? null : diff };
 }
 
-// Scorecard-specific pre-checks (plan Part D step 2-3), run before the four-check chain.
-// Short-circuits: if either fails, checks 3-6 (the shifted four-check chain) don't run.
 async function verifyScorecard(evaluationId, scorecardToken, uploadedPdfBuffer) {
   const evaluation = db.prepare("SELECT * FROM evaluations WHERE evaluation_id = ?").get(evaluationId);
   if (!evaluation) {
@@ -240,9 +214,6 @@ async function verifyScorecard(evaluationId, scorecardToken, uploadedPdfBuffer) 
   };
 }
 
-// QR-scan path: the printed scorecard's QR encodes evaluation_id + token.
-// A photo of the paper cannot match scorecard_hash (different bytes than the
-// issued PDF), so token match is the integrity check for this path.
 async function verifyScorecardToken(evaluationId, scorecardToken) {
   const evaluation = db.prepare("SELECT * FROM evaluations WHERE evaluation_id = ?").get(evaluationId);
   if (!evaluation) {
@@ -273,4 +244,4 @@ async function verifyScorecardToken(evaluationId, scorecardToken) {
   };
 }
 
-module.exports = { runVerification, verifyScorecard, verifyScorecardToken, getEvaluationBundle };
+module.exports = { runVerification, verifyScorecard, verifyScorecardToken, getEvaluationBundle, gradeResultJson };

@@ -1,29 +1,26 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api/client.js";
+import GradeResultCard, { parseGradeResult, scoreBand } from "../components/GradeResultCard.jsx";
 
-const emptyCriterion = () => ({ criterion_text: "", weight: 1, reference_answer: "" });
+const emptyCriteria = () =>
+  Array.from({ length: 5 }, () => ({ expectation: "", misconception_anchor: "" }));
 
 const OCR_STEPS = [
   "Answer sheet uploaded",
   "Gemini transcribing image",
-  "Zone 1: semantic scoring",
-  "Committing witness hash",
-  "Zone 2: aggregation + EZKL proving",
+  "Normalize and embed answer",
+  "Scoring head (five marks)",
+  "EZKL proving",
 ];
 
 const CHECK_LABEL = {
   proof_validity: "ZK Proof",
-  poseidon_commitment: "Poseidon Commitment",
+  input_binding: "Input binding",
+  poseidon_commitment: "Input binding",
   witness_hash: "Witness Hash",
   model_rubric_commitment: "Model / Rubric Commitment",
   audit_chain_integrity: "Audit Chain Integrity",
 };
-
-function scoreBand(score) {
-  if (score >= 70) return "";
-  if (score >= 40) return "mid";
-  return "low";
-}
 
 export default function Teacher() {
   const [teacherId, setTeacherId] = useState("ms_kamble");
@@ -33,7 +30,7 @@ export default function Teacher() {
     <div>
       <h2 style={{ marginBottom: 4 }}>Teacher</h2>
       <p className="muted" style={{ marginBottom: 20 }}>
-        Certify a rubric, grade submissions — typed or scanned — and review evaluations.
+        Certify a five-mark rubric, grade submissions — typed or scanned — and review evaluations.
       </p>
 
       <div className="row" style={{ marginBottom: 0 }}>
@@ -44,6 +41,7 @@ export default function Teacher() {
       </div>
 
       <CertifyPanel teacherId={teacherId} onCertified={setBatchId} />
+      <TypedGradePanel teacherId={teacherId} batchId={batchId} setBatchId={setBatchId} />
       <UploadSheetPanel teacherId={teacherId} batchId={batchId} setBatchId={setBatchId} />
       <BatchReviewPanel teacherId={teacherId} batchId={batchId} setBatchId={setBatchId} />
     </div>
@@ -51,10 +49,44 @@ export default function Teacher() {
 }
 
 function CertifyPanel({ teacherId, onCertified }) {
-  const [criteria, setCriteria] = useState([emptyCriterion()]);
+  const [source, setSource] = useState("bank");
+  const [questions, setQuestions] = useState([]);
+  const [questionId, setQuestionId] = useState("");
+  const [questionText, setQuestionText] = useState("");
+  const [reference, setReference] = useState("");
+  const [protectedTerms, setProtectedTerms] = useState("");
+  const [criteria, setCriteria] = useState(emptyCriteria());
+  const [sampleLabel, setSampleLabel] = useState("");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null);
   const [error, setError] = useState(null);
+
+  useEffect(() => {
+    api
+      .listQuestions()
+      .then((data) => {
+        const rows = data.questions || [];
+        setQuestions(rows);
+        if (rows[0]) applyQuestion(rows[0]);
+      })
+      .catch(() => setQuestions([]));
+  }, []);
+
+  const applyQuestion = (q) => {
+    setQuestionId(q.question_id);
+    setQuestionText(q.question_text || "");
+    setReference(q.reference_answer || "");
+    setProtectedTerms((q.protected_terms || []).join(", "));
+    setCriteria(
+      (q.criteria || []).slice(0, 5).map((c) => ({
+        expectation: c.expectation || "",
+        misconception_anchor: c.misconception_anchor || "",
+      }))
+    );
+    setSampleLabel(q.sample_answers?.[0]?.label || "");
+  };
+
+  const selected = questions.find((q) => q.question_id === questionId);
 
   const updateCriterion = (i, field, value) => {
     setCriteria((c) => c.map((row, idx) => (idx === i ? { ...row, [field]: value } : row)));
@@ -65,14 +97,21 @@ function CertifyPanel({ teacherId, onCertified }) {
     setBusy(true);
     setError(null);
     try {
-      const cleanCriteria = criteria
-        .filter((c) => c.criterion_text.trim())
-        .map((c) => ({
-          criterion_text: c.criterion_text,
-          weight: c.weight,
-          ...(c.reference_answer?.trim() ? { reference_answer: c.reference_answer.trim() } : {}),
-        }));
-      const res = await api.certifyBatch({ rubric: { criteria: cleanCriteria } }, teacherId);
+      const res = await api.certifyBatch(
+        {
+          rubric: {
+            question_id: source === "bank" ? questionId : null,
+            question_text: questionText,
+            reference,
+            protected_terms: protectedTerms
+              .split(",")
+              .map((t) => t.trim())
+              .filter(Boolean),
+            criteria,
+          },
+        },
+        teacherId
+      );
       setResult(res);
       if (res.batch_id) onCertified?.(res.batch_id);
     } catch (err) {
@@ -86,50 +125,125 @@ function CertifyPanel({ teacherId, onCertified }) {
     <section className="panel">
       <h2>Certify a Batch</h2>
       <p className="muted">
-        The rubric and both zones' model identity are hashed and locked here — before any submission can exist.
+        The five-mark rubric and the embedder + scoring-head circuit identity are hashed and locked here
+        — before any submission can exist.
+      </p>
+      <p className="muted" style={{ fontSize: "0.8rem" }}>
+        The proof attests that a fixed scoring graph ran on MiniLM embeddings of this answer and rubric.
+        It does not prove OCR accuracy, and embeddings are public circuit inputs.
       </p>
 
+      <div className="row">
+        <label>
+          Rubric source
+          <select
+            value={source}
+            onChange={(e) => {
+              const next = e.target.value;
+              setSource(next);
+              if (next === "bank" && selected) applyQuestion(selected);
+              if (next === "custom") {
+                setQuestionId("");
+                setCriteria(emptyCriteria());
+              }
+            }}
+          >
+            <option value="bank">Question bank</option>
+            <option value="custom">Custom</option>
+          </select>
+        </label>
+      </div>
+
       <form onSubmit={certify}>
+        {source === "bank" && (
+          <>
+            <label className="stacked">
+              CBSE Class 10 Science question
+              <select
+                value={questionId}
+                onChange={(e) => {
+                  const q = questions.find((row) => row.question_id === e.target.value);
+                  if (q) applyQuestion(q);
+                }}
+              >
+                {questions.map((q) => (
+                  <option key={q.question_id} value={q.question_id}>
+                    {q.question_id} — {(q.question_text || "").slice(0, 88)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {questionText && <p className="muted">{questionText}</p>}
+            {selected?.sample_answers?.length > 0 && (
+              <label className="stacked">
+                Sample answer (preview only — does not submit)
+                <select
+                  value={sampleLabel}
+                  onChange={(e) => setSampleLabel(e.target.value)}
+                >
+                  {selected.sample_answers.map((s) => (
+                    <option key={s.label} value={s.label}>
+                      {s.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {selected?.sample_answers?.length > 0 && (
+              <p className="muted" style={{ fontSize: "0.8rem", whiteSpace: "pre-wrap" }}>
+                {selected.sample_answers.find((s) => s.label === sampleLabel)?.text ||
+                  selected.sample_answers[0].text}
+              </p>
+            )}
+          </>
+        )}
+
+        {source === "custom" && (
+          <label className="stacked">
+            Question prompt (optional)
+            <textarea rows={2} value={questionText} onChange={(e) => setQuestionText(e.target.value)} />
+          </label>
+        )}
+
+        <label className="stacked">
+          Ideal / reference answer (optional)
+          <textarea rows={3} value={reference} onChange={(e) => setReference(e.target.value)} />
+        </label>
+        <label className="stacked">
+          Protected terms (comma-separated)
+          <input type="text" value={protectedTerms} onChange={(e) => setProtectedTerms(e.target.value)} placeholder="CO2, O2, chlorophyll" />
+        </label>
+
+        <h3 style={{ fontSize: "0.9rem", margin: "16px 0 8px" }}>Five one-mark rubric expectations</h3>
         {criteria.map((c, i) => (
           <div key={i} style={{ borderTop: i > 0 ? "1px solid var(--border)" : "none", paddingTop: i > 0 ? 10 : 0, marginTop: i > 0 ? 10 : 0 }}>
-            <div className="row">
-              <label style={{ flex: 2, minWidth: 220 }}>
-                Criterion {i + 1}
-                <input
-                  type="text"
-                  value={c.criterion_text}
-                  onChange={(e) => updateCriterion(i, "criterion_text", e.target.value)}
-                  placeholder="e.g. Mentions oxygen as a byproduct"
-                />
-              </label>
-              <label style={{ width: 90 }}>
-                Weight
-                <input
-                  type="number"
-                  step="0.1"
-                  value={c.weight}
-                  onChange={(e) => updateCriterion(i, "weight", parseFloat(e.target.value))}
-                />
-              </label>
-              <button type="button" onClick={() => setCriteria((cs) => cs.filter((_, idx) => idx !== i))}>
-                Remove
-              </button>
-            </div>
             <label className="stacked">
-              Reference answer (optional, recommended)
-              <textarea
-                rows={2}
-                value={c.reference_answer}
-                onChange={(e) => updateCriterion(i, "reference_answer", e.target.value)}
-                placeholder="A concrete correct answer for this criterion — scoring against this discriminates on the specific claim, not just shared topic vocabulary."
+              Criterion {i + 1}
+              <input
+                type="text"
+                value={c.expectation}
+                required
+                onChange={(e) => updateCriterion(i, "expectation", e.target.value)}
               />
             </label>
           </div>
         ))}
-        <div className="row">
-          <button type="button" onClick={() => setCriteria((c) => [...c, emptyCriterion()])}>
-            + Add criterion
-          </button>
+
+        <details className="tech-details" style={{ marginTop: 12 }}>
+          <summary>Misconception anchors (optional, one per criterion)</summary>
+          {criteria.map((c, i) => (
+            <label className="stacked" key={i}>
+              Anchor {i + 1}
+              <input
+                type="text"
+                value={c.misconception_anchor}
+                onChange={(e) => updateCriterion(i, "misconception_anchor", e.target.value)}
+              />
+            </label>
+          ))}
+        </details>
+
+        <div className="row" style={{ marginTop: 14 }}>
           <button className="primary" type="submit" disabled={busy}>
             {busy ? "Certifying..." : "Certify Batch"}
           </button>
@@ -145,11 +259,80 @@ function CertifyPanel({ teacherId, onCertified }) {
             <dd className="mono small">{result.batch_id}</dd>
             <dt>Rubric Hash</dt>
             <dd className="mono small">{result.rubric_hash}</dd>
-            <dt>Zone 1 Model Hash</dt>
-            <dd className="mono small">{result.zone1_model_hash}</dd>
-            <dt>Zone 2 Model Hash</dt>
-            <dd className="mono small">{result.zone2_model_hash}</dd>
+            <dt>Embedder Hash</dt>
+            <dd className="mono small">{result.embedder_hash || result.zone1_model_hash}</dd>
+            <dt>Circuit Hash</dt>
+            <dd className="mono small">{result.circuit_hash || result.zone2_model_hash}</dd>
           </dl>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function TypedGradePanel({ teacherId, batchId, setBatchId }) {
+  const [studentId, setStudentId] = useState("");
+  const [answer, setAnswer] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState(null);
+
+  const run = async (e) => {
+    e.preventDefault();
+    if (!batchId || !studentId || !answer.trim()) return;
+    setBusy(true);
+    setError(null);
+    setResult(null);
+    try {
+      const data = await api.gradeTypedAnswer(
+        batchId.replace(/\s+/g, ""),
+        { student_id: studentId.replace(/\s+/g, ""), answer_text: answer, batch_id: batchId.replace(/\s+/g, "") },
+        teacherId
+      );
+      setResult(data);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const grade = parseGradeResult(result?.evaluation?.grade_result_json);
+
+  return (
+    <section className="panel">
+      <h2>Grade typed answer</h2>
+      <p className="muted">Paste a transcript and run the same grade-and-prove pipeline as a student submission.</p>
+      <form onSubmit={run}>
+        <div className="row">
+          <label style={{ flex: 1, minWidth: 200 }}>
+            Batch ID
+            <input type="text" value={batchId} onChange={(e) => setBatchId(e.target.value)} disabled={busy} />
+          </label>
+          <label style={{ flex: 1, minWidth: 200 }}>
+            Student ID
+            <input type="text" value={studentId} onChange={(e) => setStudentId(e.target.value)} disabled={busy} />
+          </label>
+        </div>
+        <label className="stacked">
+          Student answer
+          <textarea rows={6} value={answer} onChange={(e) => setAnswer(e.target.value)} disabled={busy} />
+        </label>
+        <button className="primary" type="submit" disabled={busy || !batchId || !studentId || !answer.trim()}>
+          {busy ? "Grading and proving..." : "Grade and prove"}
+        </button>
+      </form>
+      {error && <div className="status fail">✗ {error}</div>}
+      {result && (
+        <div className="result-box">
+          <div className="complete-banner">
+            <div className="label">✓ Evaluation Complete</div>
+            <div className="eval-id-hero">
+              <div className="label">Evaluation ID</div>
+              <div className="mono small muted">{result.evaluation_id}</div>
+            </div>
+          </div>
+          <GradeResultCard result={grade} score={result.evaluation?.final_score} />
         </div>
       )}
     </section>
@@ -222,6 +405,8 @@ function UploadSheetPanel({ teacherId, batchId, setBatchId }) {
     setError(null);
     setStepIndex(-1);
   };
+
+  const grade = parseGradeResult(result?.evaluation?.grade_result_json);
 
   return (
     <section className="panel">
@@ -318,21 +503,16 @@ function UploadSheetPanel({ teacherId, batchId, setBatchId }) {
         <div className="result-box">
           <div className="complete-banner">
             <div className="label">✓ Evaluation Complete</div>
-            <div className="score-hero" style={{ justifyContent: "center" }}>
-              <span className="value">{result.evaluation.final_score?.toFixed?.(1) ?? result.evaluation.final_score}</span>
-              <span className="of">/ 100</span>
-            </div>
             <div className="eval-id-hero">
               <div className="label">Evaluation ID</div>
-              <div className="mono small muted">{result.evaluation.evaluation_id}</div>
+              <div className="mono small muted">{result.evaluation?.evaluation_id}</div>
             </div>
           </div>
-
+          <GradeResultCard result={grade} score={result.evaluation?.final_score} />
           <details className="tech-details" open>
             <summary>Transcribed text</summary>
             <p className="muted" style={{ marginTop: 8 }}>{result.transcribed_text}</p>
           </details>
-
           <button onClick={reset} style={{ marginTop: 14 }}>
             Upload Another Sheet
           </button>
@@ -387,12 +567,12 @@ function BatchReviewPanel({ teacherId, batchId, setBatchId }) {
 
   const selected = evaluated.find((e) => e.evaluation_id === selectedId);
   const selectedProof = selectedId ? proofStatus[selectedId] : null;
-  const selectedScores = selected?.criterion_scores_json ? JSON.parse(selected.criterion_scores_json) : null;
+  const selectedGrade = parseGradeResult(selected?.grade_result_json);
 
   return (
     <section className="panel">
       <h2>Review Evaluations</h2>
-      <p className="muted">Every score, criterion breakdown, and proof status for a certified batch — real per-criterion data, never a sample or placeholder.</p>
+      <p className="muted">Every score, mark breakdown, and proof status for a certified batch.</p>
       <form className="row" onSubmit={load}>
         <label style={{ flex: 1, minWidth: 260 }}>
           Batch ID
@@ -414,7 +594,7 @@ function BatchReviewPanel({ teacherId, batchId, setBatchId }) {
             </div>
             <div className="stat-card">
               <div className="stat-label">Average Score</div>
-              <div className="stat-value">{avgScore}</div>
+              <div className="stat-value">{avgScore}/5</div>
             </div>
             <div className="stat-card">
               <div className="stat-label">Students</div>
@@ -447,7 +627,7 @@ function BatchReviewPanel({ teacherId, batchId, setBatchId }) {
                         <td className="muted">{s.input_source === "teacher_ocr" ? "OCR" : "typed"}</td>
                         <td>
                           <span className={`score-pill ${scoreBand(s.final_score || 0)}`}>
-                            {Math.round(s.final_score || 0)}/100
+                            {Math.round(s.final_score || 0)}/5
                           </span>
                         </td>
                         <td className="muted">{new Date(s.submitted_at).toLocaleString()}</td>
@@ -463,11 +643,6 @@ function BatchReviewPanel({ teacherId, batchId, setBatchId }) {
               {!selected && <p className="muted">Select an evaluation from the table to view details.</p>}
               {selected && (
                 <div>
-                  <div className="score-hero">
-                    <span className="value">{Math.round(selected.final_score || 0)}</span>
-                    <span className="of">/ 100</span>
-                  </div>
-
                   {selectedProof === "checking" && (
                     <div className="status pending">
                       <span className="spinner" /> Checking ZK proof...
@@ -501,29 +676,7 @@ function BatchReviewPanel({ teacherId, batchId, setBatchId }) {
                     <dd className="mono small">{selected.witness_hash?.slice(0, 24)}...</dd>
                   </dl>
 
-                  {selectedScores && (
-                    <>
-                      <h3 style={{ fontSize: "0.85rem", margin: "16px 0 8px" }}>Per-Criterion Scores</h3>
-                      <div className="criteria-list">
-                        {selectedScores.criterion_scores.map((sc, i) =>
-                          selectedScores.rubric_weights[i] > 0 ? (
-                            <div className="criteria-row" key={i}>
-                              <span className="name">Criterion {i + 1}</span>
-                              <span className="criteria-bar">
-                                <span style={{ width: `${Math.round(Math.max(0, sc) * 100)}%` }} />
-                              </span>
-                              <span className="pct">{sc.toFixed(2)}</span>
-                            </div>
-                          ) : null
-                        )}
-                      </div>
-                      <p className="muted" style={{ fontSize: "0.76rem" }}>
-                        Visible here via your authenticated batch review — the public cryptographic proof
-                        never exposes these scores, only a commitment to them.
-                      </p>
-                    </>
-                  )}
-
+                  <GradeResultCard result={selectedGrade} score={selected.final_score} compact />
                   <OverrideForm evaluationId={selected.evaluation_id} teacherId={teacherId} currentScore={selected.final_score} />
                 </div>
               )}
@@ -554,7 +707,11 @@ function OverrideForm({ evaluationId, teacherId, currentScore }) {
     setBusy(true);
     setError(null);
     try {
-      const res = await api.overrideEvaluation(evaluationId, { overriddenScore: parseFloat(score), reason }, teacherId);
+      const res = await api.overrideEvaluation(
+        evaluationId,
+        { overriddenScore: Number.parseInt(score, 10), reason },
+        teacherId
+      );
       setResult(res);
     } catch (err) {
       setError(err.message);
@@ -573,7 +730,7 @@ function OverrideForm({ evaluationId, teacherId, currentScore }) {
         <div className="row">
           <label style={{ width: 120 }}>
             New score
-            <input type="number" step="0.1" value={score} onChange={(e) => setScore(e.target.value)} />
+            <input type="number" min="0" max="5" step="1" value={score} onChange={(e) => setScore(e.target.value)} />
           </label>
           <label style={{ flex: 1, minWidth: 200 }}>
             Reason
@@ -587,7 +744,7 @@ function OverrideForm({ evaluationId, teacherId, currentScore }) {
       {error && <div className="status fail">✗ {error}</div>}
       {result && (
         <div className="status ok">
-          ✓ Override recorded: {result.original_score?.toFixed?.(1)} → {result.overridden_score?.toFixed?.(1)}
+          ✓ Override recorded: {result.original_score} → {result.overridden_score}
         </div>
       )}
     </details>

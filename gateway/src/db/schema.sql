@@ -1,9 +1,9 @@
 CREATE TABLE IF NOT EXISTS exam_batches (
   batch_id TEXT PRIMARY KEY,
-  rubric_json TEXT NOT NULL,          -- full rubric spec: criteria text + weights
+  rubric_json TEXT NOT NULL,          -- 5 expectations + optional anchors, shared reference, protected_terms
   rubric_hash TEXT NOT NULL,
-  zone1_model_hash TEXT NOT NULL,     -- hash of reranker identity + frozen normalization config
-  zone2_model_hash TEXT NOT NULL,     -- hash of ONNX + circuit settings + compiled circuit + verifying key
+  zone1_model_hash TEXT NOT NULL,     -- MiniLM embedder identity (weight files + scoring head params)
+  zone2_model_hash TEXT NOT NULL,     -- sha256(onnx || settings || compiled circuit || verifying key)
   certified_at TEXT NOT NULL,
   certified_by TEXT NOT NULL
 );
@@ -22,11 +22,12 @@ CREATE TABLE IF NOT EXISTS submissions (
 CREATE TABLE IF NOT EXISTS evaluations (
   evaluation_id TEXT PRIMARY KEY,
   submission_id TEXT NOT NULL REFERENCES submissions(submission_id),
-  criterion_scores_json TEXT NOT NULL,     -- Zone 1's raw output, exact JSON string as received (see hashing.js)
-  witness_hash TEXT NOT NULL,              -- sha256(criterion_scores_json), committed BEFORE Zone 2 runs
-  proof_public_inputs_json TEXT,           -- EZKL's own public outputs, verbatim from /ezkl/prove (no rescaled_inputs since Eval 1.5 -- see poseidon_commitment)
-  poseidon_commitment TEXT,                -- Eval 1.5: EZKL's own commitment of the (now-private) criterion_scores++rubric_weights input, verbatim from /ezkl/prove
-  final_score REAL,                        -- from /ezkl/prove's proof_public_inputs, never recomputed
+  grade_result_json TEXT NOT NULL,         -- public GradeResult JSON (no packed embeddings), exact string as received
+  witness_hash TEXT NOT NULL,              -- sha256(grade_result_json), committed BEFORE proving
+  proof_public_inputs_json TEXT,           -- EZKL pretty_public_inputs (earned, score, features), verbatim
+  packed_inputs_hash TEXT,                 -- sha256 of packed embedding tensors proven on-circuit
+  rubric_binding_hash TEXT,                -- hash of the rubric fields used at grade time
+  final_score REAL,                        -- integer 0–5 from the proof's public score output
   proof_path TEXT,
   proof_status TEXT,
   scorecard_hash TEXT,

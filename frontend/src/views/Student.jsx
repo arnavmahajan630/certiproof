@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/client.js";
 import { decodeScorecardQr } from "../qrDecode.js";
+import GradeResultCard, { parseGradeResult, scoreBand } from "../components/GradeResultCard.jsx";
 
 const CHECK_LABEL = {
   scorecard_hash: "Scorecard file",
@@ -8,7 +9,8 @@ const CHECK_LABEL = {
   scorecard_parse: "Scorecard QR / VERIFY-ID",
   lookup: "Evaluation lookup",
   proof_validity: "ZK proof",
-  poseidon_commitment: "Poseidon commitment",
+  input_binding: "Input binding",
+  poseidon_commitment: "Input binding",
   witness_hash: "Witness hash",
   model_rubric_commitment: "Model / rubric",
   audit_chain_integrity: "Audit chain",
@@ -20,28 +22,39 @@ function formatWhen(iso) {
   return Number.isNaN(date.getTime()) ? iso : date.toLocaleString();
 }
 
-function scoreBand(score) {
-  if (score >= 70) return "";
-  if (score >= 40) return "mid";
-  return "low";
-}
-
-function parseScores(json) {
-  if (!json) return null;
-  try {
-    return typeof json === "string" ? JSON.parse(json) : json;
-  } catch {
-    return null;
-  }
-}
-
 export default function Student({ initialScan }) {
   const [studentId, setStudentId] = useState("");
+  const [batchId, setBatchId] = useState("");
+  const [answer, setAnswer] = useState("");
+  const [submitBusy, setSubmitBusy] = useState(false);
+  const [submitError, setSubmitError] = useState(null);
+  const [submitResult, setSubmitResult] = useState(null);
+
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [lookedUpId, setLookedUpId] = useState("");
   const [evaluations, setEvaluations] = useState(null);
   const [selectedId, setSelectedId] = useState(null);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!studentId.trim() || !batchId.trim() || !answer.trim()) return;
+    setSubmitBusy(true);
+    setSubmitError(null);
+    setSubmitResult(null);
+    try {
+      const data = await api.submitAnswer({
+        student_id: studentId.trim(),
+        batch_id: batchId.trim(),
+        answer_text: answer,
+      });
+      setSubmitResult(data);
+    } catch (err) {
+      setSubmitError(err.message);
+    } finally {
+      setSubmitBusy(false);
+    }
+  };
 
   const lookup = async (e) => {
     e.preventDefault();
@@ -75,11 +88,45 @@ export default function Student({ initialScan }) {
   };
 
   const selected = evaluations?.find((row) => row.submission_id === selectedId) || null;
-  const scores = parseScores(selected?.criterion_scores_json);
+  const selectedGrade = parseGradeResult(selected?.grade_result_json);
+  const submitGrade = parseGradeResult(submitResult?.evaluation?.grade_result_json);
 
   return (
     <div className="student-view">
       <VerifyScorecardPanel initialScan={initialScan} />
+
+      <section className="panel">
+        <h2>Submit an answer</h2>
+        <p className="muted">
+          Paste your answer for a certified batch. Scoring and the ZK proof run before you get a result.
+        </p>
+        <form onSubmit={submit}>
+          <div className="row">
+            <label style={{ flex: 1, minWidth: 200 }}>
+              Student ID
+              <input type="text" value={studentId} onChange={(e) => setStudentId(e.target.value)} disabled={submitBusy} />
+            </label>
+            <label style={{ flex: 1, minWidth: 200 }}>
+              Batch ID
+              <input type="text" value={batchId} onChange={(e) => setBatchId(e.target.value)} disabled={submitBusy} />
+            </label>
+          </div>
+          <label className="stacked">
+            Your answer
+            <textarea rows={6} value={answer} onChange={(e) => setAnswer(e.target.value)} disabled={submitBusy} />
+          </label>
+          <button className="primary" type="submit" disabled={submitBusy || !studentId.trim() || !batchId.trim() || !answer.trim()}>
+            {submitBusy ? "Grading and proving..." : "Submit and prove"}
+          </button>
+        </form>
+        {submitError && <div className="status fail">✗ {submitError}</div>}
+        {submitResult && (
+          <div className="result-box">
+            <div className="status ok">✓ Graded</div>
+            <GradeResultCard result={submitGrade} score={submitResult.evaluation?.final_score} />
+          </div>
+        )}
+      </section>
 
       <section className="panel">
         <h2>Your results</h2>
@@ -132,7 +179,7 @@ export default function Student({ initialScan }) {
                         <td>
                           {row.evaluation_id ? (
                             <span className={`score-pill ${scoreBand(row.final_score || 0)}`}>
-                              {Math.round(row.final_score || 0)}/100
+                              {Math.round(row.final_score || 0)}/5
                             </span>
                           ) : (
                             <span className="muted">Pending</span>
@@ -149,13 +196,7 @@ export default function Student({ initialScan }) {
               {selected && (
                 <div className="student-detail">
                   {selected.evaluation_id ? (
-                    <div className="complete-banner">
-                      <div className="label">Evaluation result</div>
-                      <div className="score-hero" style={{ justifyContent: "center" }}>
-                        <span className="value">{Math.round(selected.final_score || 0)}</span>
-                        <span className="of">/ 100</span>
-                      </div>
-                    </div>
+                    <GradeResultCard result={selectedGrade} score={selected.final_score} />
                   ) : (
                     <div className="status pending">Submitted — evaluation not ready yet</div>
                   )}
@@ -176,25 +217,6 @@ export default function Student({ initialScan }) {
                     <dt>Status</dt>
                     <dd>{selected.proof_status || "pending"}</dd>
                   </dl>
-
-                  {scores?.criterion_scores && (
-                    <>
-                      <h3 style={{ fontSize: "0.85rem", margin: "16px 0 8px" }}>Per-criterion scores</h3>
-                      <div className="criteria-list">
-                        {scores.criterion_scores.map((s, i) =>
-                          scores.rubric_weights?.[i] > 0 ? (
-                            <div className="criteria-row" key={i}>
-                              <span className="name">Criterion {i + 1}</span>
-                              <span className="criteria-bar">
-                                <span style={{ width: `${Math.round(Math.max(0, s) * 100)}%` }} />
-                              </span>
-                              <span className="pct">{Number(s).toFixed(2)}</span>
-                            </div>
-                          ) : null
-                        )}
-                      </div>
-                    </>
-                  )}
 
                   {selected.evaluation_id && (
                     <div style={{ marginTop: 16 }}>
@@ -329,10 +351,7 @@ function VerifyScorecardPanel({ initialScan }) {
           </div>
 
           {card?.final_score != null && (
-            <div className="score-hero" style={{ justifyContent: "center", marginTop: 12 }}>
-              <span className="value">{Math.round(card.final_score)}</span>
-              <span className="of">/ 100</span>
-            </div>
+            <GradeResultCard result={card.grade_result} score={card.final_score} />
           )}
 
           {card && (

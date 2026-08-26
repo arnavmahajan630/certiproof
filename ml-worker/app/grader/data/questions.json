@@ -1,0 +1,478 @@
+{
+  "questions": [
+    {
+      "question_id": "q01",
+      "unit": "World of Living",
+      "competency": "knowledge_understanding",
+      "source_refs": ["NCERT Class 10 Science, Life Processes"],
+      "question_text": "Explain how green plants prepare food by photosynthesis. Mention the raw materials used, the role of chlorophyll, why light is needed, and the products formed.",
+      "reference_answer": "Green plants prepare food by photosynthesis using carbon dioxide and water as raw materials. Chlorophyll in the leaves absorbs sunlight, and light energy is essential for the process. Glucose (a carbohydrate) is produced as food and oxygen is released as a by-product.",
+      "protected_terms": ["CO2", "O2", "H2O", "chlorophyll", "glucose"],
+      "criteria": [
+        {
+          "id": 1,
+          "expectation": "Identifies carbon dioxide and water as the raw materials of photosynthesis.",
+          "paraphrases": ["CO2 and H2O are used", "plants take in carbon dioxide and water"],
+          "misconception_anchor": "Plants take in oxygen and release carbon dioxide during photosynthesis."
+        },
+        {
+          "id": 2,
+          "expectation": "States that chlorophyll absorbs sunlight or is required to capture light energy.",
+          "paraphrases": ["chlorophyll traps solar energy", "green pigment captures light"],
+          "misconception_anchor": "Chlorophyll is the food produced by the plant."
+        },
+        {
+          "id": 3,
+          "expectation": "States that sunlight or light energy is essential for photosynthesis.",
+          "paraphrases": ["the process needs light", "photosynthesis occurs in the presence of sunlight"],
+          "misconception_anchor": "Photosynthesis takes place only at night."
+        },
+        {
+          "id": 4,
+          "expectation": "Identifies glucose or carbohydrate as the food product formed.",
+          "paraphrases": ["sugar is produced", "starch/glucose is the food made"],
+          "misconception_anchor": "Plants absorb ready-made starch from the soil."
+        },
+        {
+          "id": 5,
+          "expectation": "Identifies oxygen as a by-product that is released.",
+          "paraphrases": ["oxygen is given out", "O2 is liberated"],
+          "misconception_anchor": "Water is a product of photosynthesis rather than a raw material."
+        }
+      ],
+      "sample_answers": [
+        {
+          "label": "Full-credit paraphrase",
+          "text": "Plants make food by photosynthesis. They use carbon dioxide from air and water from the soil. Chlorophyll in leaves absorbs sunlight, and light energy is necessary. The food produced is glucose, and oxygen is released as a by-product."
+        },
+        {
+          "label": "Missing oxygen + typo",
+          "text": "Green plants prepare food using carbondioxide and water. Chlorophyll absorbs sunlght so the process can occur. Glucose is formed as food."
+        }
+      ]
+    },
+    {
+      "question_id": "q02",
+      "unit": "World of Living",
+      "competency": "knowledge_understanding",
+      "source_refs": ["NCERT Class 10 Science, Control and Coordination"],
+      "question_text": "What is a reflex action? Describe the path of a nerve impulse in a reflex arc, using the example of touching a hot object.",
+      "reference_answer": "A reflex action is a sudden, automatic and involuntary response to a stimulus. When a hot object is touched, receptors in the skin generate an impulse. A sensory neuron carries it to the spinal cord. A motor neuron then carries the impulse to an effector muscle, which withdraws the hand.",
+      "protected_terms": ["neuron", "spinal", "reflex"],
+      "criteria": [
+        {
+          "id": 1,
+          "expectation": "Defines a reflex as a sudden, automatic or involuntary response to a stimulus.",
+          "paraphrases": ["reflex is involuntary", "quick automatic response"],
+          "misconception_anchor": "A reflex is a slow, carefully thought-out decision."
+        },
+        {
+          "id": 2,
+          "expectation": "States that a receptor detects the stimulus and generates a nerve impulse.",
+          "paraphrases": ["skin receptors sense heat", "sense organ starts the impulse"],
+          "misconception_anchor": "The muscle itself detects the hot object without receptors."
+        },
+        {
+          "id": 3,
+          "expectation": "States that a sensory neuron carries the impulse to the spinal cord or central nervous system.",
+          "paraphrases": ["message goes to the spinal cord", "sensory nerve takes impulse to CNS"],
+          "misconception_anchor": "The sensory neuron carries the impulse directly to the hand muscle."
+        },
+        {
+          "id": 4,
+          "expectation": "States that a motor neuron carries the impulse from the spinal cord to the effector.",
+          "paraphrases": ["motor nerve goes to the muscle", "outgoing neuron reaches the effector"],
+          "misconception_anchor": "The brain must think and then send the motor message before the hand can move."
+        },
+        {
+          "id": 5,
+          "expectation": "States that the effector muscle responds, such as withdrawing the hand.",
+          "paraphrases": ["the hand is pulled away", "muscle contracts and withdraws"],
+          "misconception_anchor": "The effector is the brain, which feels the pain first."
+        }
+      ],
+      "sample_answers": [
+        {
+          "label": "Full-credit paraphrase",
+          "text": "A reflex action is an automatic involuntary response to a stimulus. On touching something hot, receptors in the skin generate an impulse. A sensory neuron takes it to the spinal cord. A motor neuron then carries it to the arm muscle, which pulls the hand away."
+        }
+      ]
+    },
+    {
+      "question_id": "q03",
+      "unit": "World of Living",
+      "competency": "application",
+      "source_refs": ["NCERT Class 10 Science, How do Organisms Reproduce?"],
+      "question_text": "Why is sexual reproduction considered to promote variation in organisms? Explain with reference to parents, gametes and fertilisation.",
+      "reference_answer": "Sexual reproduction involves two parents. Male and female gametes carry genetic material, often with half the chromosome number. Fertilisation fuses the gametes and combines DNA from both parents, so the offspring is genetically different. This variation can help survival in a changing environment.",
+      "protected_terms": ["DNA", "gametes"],
+      "criteria": [
+        {
+          "id": 1,
+          "expectation": "States that two parents contribute genetic material.",
+          "paraphrases": ["male and female parents both contribute", "two organisms are involved"],
+          "misconception_anchor": "Sexual reproduction uses only one parent, like budding."
+        },
+        {
+          "id": 2,
+          "expectation": "Mentions formation of male and female gametes (or that gametes carry genes/chromosomes).",
+          "paraphrases": ["sperm and egg are produced", "gametes have genetic information"],
+          "misconception_anchor": "Body cells fuse directly without forming gametes."
+        },
+        {
+          "id": 3,
+          "expectation": "States that fertilisation fuses gametes and combines DNA from both parents.",
+          "paraphrases": ["fusion of gametes mixes genes", "zygote gets chromosomes from both"],
+          "misconception_anchor": "Fertilisation keeps the offspring identical to one parent only."
+        },
+        {
+          "id": 4,
+          "expectation": "States that offspring are genetically different from the parents.",
+          "paraphrases": ["children are not clones", "new gene combinations appear"],
+          "misconception_anchor": "Sexual reproduction always produces exact copies of the parents."
+        },
+        {
+          "id": 5,
+          "expectation": "Links variation to survival, adaptation, or evolution in a changing environment.",
+          "paraphrases": ["variation helps species survive", "better chance if conditions change"],
+          "misconception_anchor": "Variation is harmful and has no survival value."
+        }
+      ],
+      "sample_answers": [
+        {
+          "label": "Full-credit paraphrase",
+          "text": "Sexual reproduction needs two parents. They produce male and female gametes that carry genes. Fertilisation fuses these gametes so DNA from both parents combines. The offspring is genetically different, and this variation helps the species survive if the environment changes."
+        }
+      ]
+    },
+    {
+      "question_id": "q04",
+      "unit": "Chemical Substances",
+      "competency": "knowledge_understanding",
+      "source_refs": ["NCERT Class 10 Science, Chemical Reactions and Equations"],
+      "question_text": "What is a chemical reaction? Distinguish between combination and decomposition reactions, giving one example of each.",
+      "reference_answer": "A chemical reaction is a process in which new substances are formed by rearrangement of atoms. In a combination reaction, two or more substances combine to give a single product, for example C + O2 → CO2. In a decomposition reaction, one compound breaks into two or more simpler substances, often needing heat, for example CaCO3 → CaO + CO2.",
+      "protected_terms": ["CO2", "O2", "CaCO3", "CaO"],
+      "criteria": [
+        {
+          "id": 1,
+          "expectation": "Defines a chemical reaction as formation of new substances or rearrangement of atoms.",
+          "paraphrases": ["reactants change into products", "new compounds are formed"],
+          "misconception_anchor": "A chemical reaction is only a change of state, such as ice melting."
+        },
+        {
+          "id": 2,
+          "expectation": "Defines combination as two or more substances joining to form one product.",
+          "paraphrases": ["two reactants give a single product", "combination means substances combine into one"],
+          "misconception_anchor": "Combination means one substance splits into many products."
+        },
+        {
+          "id": 3,
+          "expectation": "Gives a valid combination example (for example C + O2 → CO2 or CaO + H2O → Ca(OH)2).",
+          "paraphrases": ["carbon burns in oxygen to form carbon dioxide"],
+          "misconception_anchor": "CaCO3 heated to CaO and CO2 is an example of combination."
+        },
+        {
+          "id": 4,
+          "expectation": "Defines decomposition as one compound breaking into two or more simpler substances.",
+          "paraphrases": ["a single reactant gives two or more products"],
+          "misconception_anchor": "Decomposition is two elements joining to make a compound."
+        },
+        {
+          "id": 5,
+          "expectation": "Gives a valid decomposition example and/or notes that heat, light or electricity is often required.",
+          "paraphrases": ["limestone on heating gives lime and CO2", "electrolysis of water"],
+          "misconception_anchor": "Rusting of iron is a decomposition reaction."
+        }
+      ],
+      "sample_answers": [
+        {
+          "label": "Full-credit paraphrase",
+          "text": "A chemical reaction forms new substances by rearranging atoms. Combination is when two or more substances join to make one product, such as carbon reacting with oxygen to form carbon dioxide. Decomposition is when one compound breaks into simpler substances, often on heating, for example calcium carbonate giving calcium oxide and carbon dioxide."
+        }
+      ]
+    },
+    {
+      "question_id": "q05",
+      "unit": "Chemical Substances",
+      "competency": "application",
+      "source_refs": ["NCERT Class 10 Science, Acids, Bases and Salts"],
+      "question_text": "A farmer treats acidic soil with slaked lime. Explain why this works, relating acids, bases, neutralization and pH.",
+      "reference_answer": "Acidic soil has a low pH because of excess H+ ions. Slaked lime is calcium hydroxide, a base. In neutralization, acid reacts with base to form salt and water. This raises the soil pH toward a more neutral value, which is better for plant growth.",
+      "protected_terms": ["pH", "H+", "Ca(OH)2"],
+      "criteria": [
+        {
+          "id": 1,
+          "expectation": "States that acidic soil has low pH or excess hydrogen ions.",
+          "paraphrases": ["the soil is acidic", "too many H+ ions"],
+          "misconception_anchor": "Acidic soil has a very high pH, above 14."
+        },
+        {
+          "id": 2,
+          "expectation": "Identifies slaked lime as a base (calcium hydroxide).",
+          "paraphrases": ["slaked lime is Ca(OH)2", "it is basic in nature"],
+          "misconception_anchor": "Slaked lime is a strong acid used to add more H+ ions."
+        },
+        {
+          "id": 3,
+          "expectation": "States that neutralization is acid plus base forming salt and water.",
+          "paraphrases": ["acid and base cancel each other", "neutralization produces salt and water"],
+          "misconception_anchor": "Neutralization is mixing two acids to make them stronger."
+        },
+        {
+          "id": 4,
+          "expectation": "States that the treatment raises pH or reduces acidity of the soil.",
+          "paraphrases": ["pH increases toward 7", "acidity decreases"],
+          "misconception_anchor": "Adding slaked lime makes the soil even more acidic."
+        },
+        {
+          "id": 5,
+          "expectation": "Links the pH change to better plant growth or a suitable soil pH range.",
+          "paraphrases": ["crops grow better in less acidic soil", "plants need a suitable pH"],
+          "misconception_anchor": "Plants grow best only in strongly acidic soil."
+        }
+      ],
+      "sample_answers": [
+        {
+          "label": "Full-credit paraphrase",
+          "text": "Acidic soil has a low pH due to extra hydrogen ions. Slaked lime is calcium hydroxide, which is a base. Acid and base undergo neutralization to form salt and water. This raises the pH and reduces acidity, so plants can grow better."
+        }
+      ]
+    },
+    {
+      "question_id": "q06",
+      "unit": "Chemical Substances",
+      "competency": "knowledge_understanding",
+      "source_refs": ["NCERT Class 10 Science, Carbon and its Compounds"],
+      "question_text": "Carbon forms a very large number of compounds. Explain this using tetravalency and catenation, and distinguish saturated from unsaturated hydrocarbons.",
+      "reference_answer": "Carbon has tetravalency: it can form four covalent bonds. It also shows catenation, linking carbon atoms into stable chains and rings. Saturated hydrocarbons contain only single C–C bonds (alkanes). Unsaturated hydrocarbons contain double or triple C–C bonds (alkenes or alkynes).",
+      "protected_terms": ["tetravalency", "catenation"],
+      "criteria": [
+        {
+          "id": 1,
+          "expectation": "States that carbon has valency four / tetravalency and can form four covalent bonds.",
+          "paraphrases": ["carbon forms four bonds", "tetravalent carbon"],
+          "misconception_anchor": "Carbon can form only one bond because it is a non-metal."
+        },
+        {
+          "id": 2,
+          "expectation": "Defines catenation as carbon atoms bonding with other carbon atoms in chains or rings.",
+          "paraphrases": ["carbon links to carbon", "long chains of carbon atoms"],
+          "misconception_anchor": "Catenation means carbon only bonds with oxygen."
+        },
+        {
+          "id": 3,
+          "expectation": "Notes that carbon–carbon covalent bonds are strong or stable, allowing large molecules.",
+          "paraphrases": ["the bonds are stable so big compounds exist", "strong C–C bonds"],
+          "misconception_anchor": "Carbon compounds are unstable because covalent bonds are always weak."
+        },
+        {
+          "id": 4,
+          "expectation": "Defines saturated hydrocarbons as having only single carbon–carbon bonds (alkanes).",
+          "paraphrases": ["alkanes are saturated", "only single C-C bonds"],
+          "misconception_anchor": "Saturated hydrocarbons contain carbon–carbon triple bonds."
+        },
+        {
+          "id": 5,
+          "expectation": "Defines unsaturated hydrocarbons as having double or triple carbon–carbon bonds (alkenes/alkynes).",
+          "paraphrases": ["alkenes have double bonds", "alkynes have triple bonds"],
+          "misconception_anchor": "Unsaturated means the molecule contains no carbon at all."
+        }
+      ],
+      "sample_answers": [
+        {
+          "label": "Full-credit paraphrase",
+          "text": "Carbon is tetravalent so it forms four covalent bonds. By catenation, carbon atoms join other carbon atoms in chains and rings. These C–C bonds are strong, so large compounds exist. Saturated hydrocarbons such as alkanes have only single bonds, while unsaturated ones have double or triple bonds."
+        }
+      ]
+    },
+    {
+      "question_id": "q07",
+      "unit": "Natural Phenomena",
+      "competency": "application",
+      "source_refs": ["NCERT Class 10 Science, Human Eye and Colourful World"],
+      "question_text": "A person cannot see distant objects clearly. Name this defect of vision, explain its cause, and describe how a suitable lens corrects it.",
+      "reference_answer": "The defect is myopia or short-sightedness. Distant objects look blurred while nearby objects can be seen. It is caused by an elongated eyeball or a lens that is too convex, so the image forms in front of the retina. A concave (diverging) lens corrects it.",
+      "protected_terms": ["myopia", "retina"],
+      "criteria": [
+        {
+          "id": 1,
+          "expectation": "Names the defect as myopia, short-sightedness, or near-sightedness.",
+          "paraphrases": ["the person has myopia"],
+          "misconception_anchor": "The defect is hypermetropia or long-sightedness."
+        },
+        {
+          "id": 2,
+          "expectation": "States that distant objects are blurred while near objects can be seen clearly.",
+          "paraphrases": ["cannot see far objects", "nearby vision is fine"],
+          "misconception_anchor": "The person cannot see nearby objects but can see distant ones."
+        },
+        {
+          "id": 3,
+          "expectation": "Gives the cause: elongated eyeball or excessive converging power of the lens.",
+          "paraphrases": ["eyeball is too long", "lens is too convex"],
+          "misconception_anchor": "The eyeball is too short, as in hypermetropia."
+        },
+        {
+          "id": 4,
+          "expectation": "States that the image of a distant object is formed in front of the retina.",
+          "paraphrases": ["image falls before the retina"],
+          "misconception_anchor": "The image is formed behind the retina."
+        },
+        {
+          "id": 5,
+          "expectation": "States that a concave or diverging lens is used for correction.",
+          "paraphrases": ["use a diverging lens", "concave lens is prescribed"],
+          "misconception_anchor": "A convex converging lens is used to correct this defect."
+        }
+      ],
+      "sample_answers": [
+        {
+          "label": "Full-credit paraphrase",
+          "text": "This is myopia or short-sightedness. Distant objects appear blurred, though near objects are clear. The eyeball is too long or the eye lens is too convex, so the image forms in front of the retina. A concave diverging lens corrects the defect."
+        }
+      ]
+    },
+    {
+      "question_id": "q08",
+      "unit": "Effects of Current",
+      "competency": "knowledge_understanding",
+      "source_refs": ["NCERT Class 10 Science, Electricity"],
+      "question_text": "State Ohm's law. Define resistance and mention how the resistance of a conductor depends on its length and area of cross-section.",
+      "reference_answer": "Ohm's law states that the potential difference across a conductor is directly proportional to the current through it, provided temperature remains constant, so V = IR. Resistance is the opposition to current, equal to V/I. Resistance is directly proportional to length and inversely proportional to area of cross-section.",
+      "protected_terms": ["Ohm", "V=IR"],
+      "criteria": [
+        {
+          "id": 1,
+          "expectation": "States Ohm's law: potential difference is proportional to current at constant temperature.",
+          "paraphrases": ["V is proportional to I if temperature is constant"],
+          "misconception_anchor": "Current is proportional to resistance at constant voltage only."
+        },
+        {
+          "id": 2,
+          "expectation": "Writes the relation V = IR or R = V/I.",
+          "paraphrases": ["voltage equals current times resistance"],
+          "misconception_anchor": "The formula is V = I/R."
+        },
+        {
+          "id": 3,
+          "expectation": "Defines resistance as opposition to the flow of current, or as the ratio V/I.",
+          "paraphrases": ["resistance opposes current", "R is V divided by I"],
+          "misconception_anchor": "Resistance is the same as electric current."
+        },
+        {
+          "id": 4,
+          "expectation": "States that resistance increases with length (R is proportional to l).",
+          "paraphrases": ["longer wire has more resistance"],
+          "misconception_anchor": "A longer conductor always has smaller resistance."
+        },
+        {
+          "id": 5,
+          "expectation": "States that resistance decreases as area of cross-section increases (R is inversely proportional to A).",
+          "paraphrases": ["thicker wire has less resistance", "R inversely depends on area"],
+          "misconception_anchor": "A thicker wire has greater resistance than a thin wire of the same material and length."
+        }
+      ],
+      "sample_answers": [
+        {
+          "label": "Full-credit paraphrase",
+          "text": "Ohm's law says potential difference across a conductor is proportional to current if temperature is constant. This is written as V = IR. Resistance is the opposition to current, equal to V/I. Resistance increases with the length of the conductor and decreases when the area of cross-section increases."
+        }
+      ]
+    },
+    {
+      "question_id": "q09",
+      "unit": "Effects of Current",
+      "competency": "analysis_evaluation",
+      "source_refs": ["NCERT Class 10 Science, Magnetic Effects of Electric Current"],
+      "question_text": "Describe the magnetic field due to a current-carrying solenoid. How can a solenoid be used as an electromagnet, and how is its polarity determined?",
+      "reference_answer": "A solenoid is a long coil of many turns of insulated wire. The field inside a current-carrying solenoid is strong and nearly uniform, like that of a bar magnet, and the ends act as north and south poles. Polarity is found by the right-hand thumb/grip rule. Inserting a soft iron core makes a strong electromagnet that can be switched off by stopping the current.",
+      "protected_terms": ["solenoid", "electromagnet"],
+      "criteria": [
+        {
+          "id": 1,
+          "expectation": "Defines a solenoid as a long coil with many turns of insulated wire.",
+          "paraphrases": ["solenoid is a cylindrical coil"],
+          "misconception_anchor": "A solenoid is a single straight wire, not a coil."
+        },
+        {
+          "id": 2,
+          "expectation": "States that the magnetic field inside is strong and nearly uniform, similar to a bar magnet.",
+          "paraphrases": ["inside field is uniform", "behaves like a bar magnet"],
+          "misconception_anchor": "The field inside a solenoid is zero, as in a charged capacitor."
+        },
+        {
+          "id": 3,
+          "expectation": "States that the two ends behave as north and south poles.",
+          "paraphrases": ["one end is north pole and the other south"],
+          "misconception_anchor": "Both ends of a solenoid are north poles."
+        },
+        {
+          "id": 4,
+          "expectation": "Gives a rule to find polarity, such as the right-hand thumb or grip rule.",
+          "paraphrases": ["fingers show current and thumb shows north pole"],
+          "misconception_anchor": "Polarity of a solenoid cannot be determined from the current direction."
+        },
+        {
+          "id": 5,
+          "expectation": "Explains the electromagnet: a soft iron core strengthens the field, and it is temporary / switches off with current.",
+          "paraphrases": ["soft iron core makes a strong electromagnet", "magnetism vanishes when current is stopped"],
+          "misconception_anchor": "A solenoid with a soft iron core becomes a permanent magnet even after current is switched off."
+        }
+      ],
+      "sample_answers": [
+        {
+          "label": "Full-credit paraphrase",
+          "text": "A solenoid is a long coil of many turns of insulated wire. The field inside is strong and almost uniform, like a bar magnet, so the ends act as north and south poles. The right-hand grip rule gives the polarity. With a soft iron core it becomes an electromagnet, and the magnetism disappears when the current is switched off."
+        }
+      ]
+    },
+    {
+      "question_id": "q10",
+      "unit": "Natural Resources",
+      "competency": "analysis_evaluation",
+      "source_refs": ["NCERT Class 10 Science, Our Environment"],
+      "question_text": "How is ozone formed in the stratosphere? Why is the ozone layer important, and how do CFCs damage it?",
+      "reference_answer": "Ultraviolet radiation splits oxygen molecules into oxygen atoms. An oxygen atom combines with O2 to form ozone, O3. Ozone absorbs harmful UV radiation and protects living organisms. CFC molecules release chlorine in the stratosphere, and chlorine catalyses the breakdown of ozone, allowing more UV to reach Earth.",
+      "protected_terms": ["O3", "O2", "UV", "CFC", "CFCs"],
+      "criteria": [
+        {
+          "id": 1,
+          "expectation": "States that UV radiation splits oxygen molecules (O2) into oxygen atoms.",
+          "paraphrases": ["sunlight/UV breaks O2 into atoms"],
+          "misconception_anchor": "Ozone is formed when plants release oxygen at night."
+        },
+        {
+          "id": 2,
+          "expectation": "States that an oxygen atom combines with O2 to form ozone (O3).",
+          "paraphrases": ["O + O2 gives O3", "ozone is O3"],
+          "misconception_anchor": "Ozone is formed by combining nitrogen and oxygen in the soil."
+        },
+        {
+          "id": 3,
+          "expectation": "States that ozone absorbs harmful ultraviolet radiation and protects life on Earth.",
+          "paraphrases": ["ozone layer blocks UV", "it shields organisms from ultraviolet rays"],
+          "misconception_anchor": "The ozone layer is important because it causes global warming by trapping heat like CO2."
+        },
+        {
+          "id": 4,
+          "expectation": "States that CFCs release chlorine atoms in the stratosphere.",
+          "paraphrases": ["chlorofluorocarbons free chlorine", "Cl atoms come from CFCs"],
+          "misconception_anchor": "CFCs damage ozone by releasing extra oxygen molecules."
+        },
+        {
+          "id": 5,
+          "expectation": "States that chlorine catalyses ozone depletion, so more UV reaches the Earth.",
+          "paraphrases": ["chlorine breaks ozone repeatedly", "depletion lets more UV through"],
+          "misconception_anchor": "Chlorine from CFCs helps to build more ozone."
+        }
+      ],
+      "sample_answers": [
+        {
+          "label": "Full-credit paraphrase",
+          "text": "UV rays split oxygen molecules into oxygen atoms. An atom then combines with O2 to form ozone, O3. Ozone absorbs harmful ultraviolet radiation and protects living things. CFCs release chlorine in the stratosphere, and chlorine catalyses the breakdown of ozone so more UV reaches Earth."
+        }
+      ]
+    }
+  ]
+}

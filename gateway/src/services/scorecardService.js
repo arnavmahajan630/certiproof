@@ -45,7 +45,12 @@ async function generateScorecard(evaluationId) {
   const submission = db.prepare("SELECT * FROM submissions WHERE submission_id = ?").get(evaluation.submission_id);
   const batch = db.prepare("SELECT * FROM exam_batches WHERE batch_id = ?").get(submission.batch_id);
   const rubric = JSON.parse(batch.rubric_json);
-  const criterionScores = JSON.parse(evaluation.criterion_scores_json).criterion_scores;
+  let gradeResult = {};
+  try {
+    gradeResult = JSON.parse(evaluation.grade_result_json || evaluation.criterion_scores_json || "{}");
+  } catch {
+    gradeResult = {};
+  }
 
   const scorecardToken = randomToken(16);
   const verifyUrl = `${PUBLIC_BASE_URL}/verify?evaluation_id=${evaluationId}&token=${scorecardToken}`;
@@ -68,14 +73,28 @@ async function generateScorecard(evaluationId) {
   doc.text(`Evaluated: ${evaluation.evaluated_at}`);
   doc.moveDown();
 
-  doc.fontSize(14).text("Per-Criterion Scores", { underline: true });
+  doc.fontSize(14).text("Marks (0–5)", { underline: true });
   doc.fontSize(11);
+  const decisions = gradeResult.decisions || [];
   (rubric.criteria || []).forEach((c, i) => {
-    doc.text(`${i + 1}. ${c.criterion_text} — score: ${criterionScores[i]}, weight: ${c.weight}`);
+    const expectation = c.expectation || c.criterion_text || `Criterion ${i + 1}`;
+    const earned = decisions[i]?.earned;
+    const mark = earned === true ? "earned" : earned === false ? "missing" : "—";
+    doc.text(`${i + 1}. ${expectation} — ${mark}`);
   });
+  if (Array.isArray(gradeResult.missing) && gradeResult.missing.length) {
+    doc.moveDown(0.5);
+    doc.fontSize(11).text(`Missing: ${gradeResult.missing.join("; ")}`);
+  }
+  if (Array.isArray(gradeResult.edits) && gradeResult.edits.length) {
+    doc.moveDown(0.5);
+    doc.fontSize(10).text(
+      `Spelling edits: ${gradeResult.edits.map((e) => `${e.original} → ${e.replacement}`).join("; ")}`
+    );
+  }
   doc.moveDown();
 
-  doc.fontSize(16).text(`Final Score: ${evaluation.final_score}`, { underline: true });
+  doc.fontSize(16).text(`Final Score: ${evaluation.final_score} / 5`, { underline: true });
   doc.moveDown();
 
   doc.fontSize(10).text("Scan to verify this scorecard, or re-upload this PDF at the Student portal.");

@@ -2,7 +2,7 @@
 #   frontend  — Vite HMR (refresh the browser)
 #   gateway   — node --watch (process restarts on save)
 #   ml-worker — docker compose restart ml-worker
-#     (no --reload: startup loads the reranker + EZKL circuit)
+#     (no --reload: startup loads MiniLM + EZKL circuit)
 #
 # Rebuild an image only when Dockerfile / package.json / requirements.txt change:
 #   docker compose up -d --build --no-deps gateway
@@ -24,9 +24,10 @@ services:
       # host path -- work unchanged against the Docker stack, exactly as they do against
       # local (non-Docker) dev. EZKL circuit (compile/calibrate/SRS/trusted-setup) and
       # generated proofs are regenerated automatically on first startup if missing.
-      - ./ml-worker/app/models/zone2_circuit:/app/app/models/zone2_circuit
+      - ./ml-worker/app/models/scorer_circuit:/app/app/models/scorer_circuit
       - ./ml-worker/app/models/proofs:/app/app/models/proofs
-      # Hugging Face model cache (bge-reranker-base, ~1.1GB, downloaded once) and
+      - ./ml-worker/app/models/grades:/app/app/models/grades
+      # Hugging Face model cache (all-MiniLM-L6-v2, downloaded once) and
       # EZKL's own SRS/range-check-table cache -- pure caches, no script touches these
       # by host path, so named volumes are fine. Keyed to appuser's $HOME (see
       # ml-worker/Dockerfile -- the image runs as uid 1000, not root).

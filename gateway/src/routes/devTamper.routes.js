@@ -10,11 +10,6 @@ const { sha256Hex, newId } = require("../services/hashing");
 
 const router = express.Router();
 
-// Auditor "Tests" panel — self-contained tamper vectors run against a freshly created
-// batch/submission/evaluation, each applied then auto-restored inside one request so the
-// live system is never left in a tampered state. Mirrors scripts/tamper_suite.sh's vectors,
-// exposed over HTTP so the Auditor UI can run them and render the real /verify response.
-
 const VECTORS = [
   {
     id: "input_tamper",
@@ -25,8 +20,8 @@ const VECTORS = [
   {
     id: "witness_substitution",
     category: "Model / grading tampering",
-    label: "Criterion scores fabricated after proving (witness-substitution)",
-    description: "The flagship vector. Stored per-criterion scores are swapped for fabricated ones, as if a compromised proving step lied. The EZKL proof itself was generated against the real scores and stays structurally valid — only the independent witness_hash / poseidon_commitment catch it.",
+    label: "Grade result fabricated after proving (witness-substitution)",
+    description: "The flagship vector. Stored grade JSON is swapped for fabricated decisions. The EZKL proof stays structurally valid — only the independent witness_hash / input_binding catch it.",
   },
   {
     id: "score_edit",
@@ -37,14 +32,14 @@ const VECTORS = [
   {
     id: "zone1_drift",
     category: "Model / grading tampering",
-    label: "Zone 1 model swapped after certification",
-    description: "The batch's certified zone1_model_hash no longer matches what the live ML-Worker reports for its reranker identity.",
+    label: "Embedder swapped after certification",
+    description: "The batch's certified embedder hash no longer matches what the live ML-Worker reports for MiniLM identity.",
   },
   {
     id: "zone2_drift",
     category: "Model / grading tampering",
-    label: "Zone 2 model/circuit swapped after certification",
-    description: "The batch's certified zone2_model_hash no longer matches the live ML-Worker's ONNX + circuit + verifying key identity.",
+    label: "Scoring-head circuit swapped after certification",
+    description: "The batch's certified circuit hash no longer matches the live ML-Worker's ONNX + circuit + verifying key identity.",
   },
   {
     id: "proof_corruption",
@@ -62,13 +57,13 @@ const VECTORS = [
     id: "rubric_edit",
     category: "Record & chain tampering",
     label: "Certified rubric edited in place",
-    description: "A criterion weight in the batch's stored rubric_json is changed after certification — its self-consistency hash (rubric_hash) no longer matches.",
+    description: "A criterion expectation in the batch's stored rubric_json is changed after certification — its self-consistency hash (rubric_hash) no longer matches.",
   },
   {
     id: "wrong_batch",
     category: "Record & chain tampering",
     label: "Evaluation re-associated with a different batch",
-    description: "The submission is re-pointed at a different, also validly certified batch with different rubric weights. The proof's poseidon_commitment, recomputed against the new batch's weights, no longer matches.",
+    description: "The submission is re-pointed at a different, also validly certified batch with different rubric expectations. The proven rubric binding no longer matches.",
   },
   {
     id: "audit_chain_tamper",
@@ -80,18 +75,20 @@ const VECTORS = [
 
 router.get("/vectors", (req, res) => res.json({ vectors: VECTORS }));
 
-// POST /dev/tamper/setup — certify a fresh throwaway batch + submit a genuine answer.
-// Returns ids plus the baseline (untampered) /verify result so the UI can show "before".
 router.post("/setup", async (req, res) => {
   try {
-    const [zone1Hash, zone2Hash] = await Promise.all([ml.zone1ModelHash(), ml.zone2ModelHash()]);
+    const hashes = await ml.modelHash();
 
     const batchId = newId("batch");
     const rubric = {
+      reference: "Green plants prepare food by photosynthesis using carbon dioxide and water.",
+      protected_terms: ["CO2", "O2"],
       criteria: [
-        { criterion_text: "Mentions sunlight as the energy source", weight: 1.0 },
-        { criterion_text: "Mentions water and carbon dioxide as inputs", weight: 1.0 },
-        { criterion_text: "Mentions glucose and oxygen as outputs", weight: 1.0 },
+        { expectation: "Identifies carbon dioxide and water as the raw materials of photosynthesis." },
+        { expectation: "States that chlorophyll absorbs sunlight or is required to capture light energy." },
+        { expectation: "States that sunlight or light energy is essential for photosynthesis." },
+        { expectation: "Identifies glucose or carbohydrate as the food product formed." },
+        { expectation: "Identifies oxygen as a by-product that is released." },
       ],
     };
     const rubricJson = JSON.stringify(rubric);
@@ -101,11 +98,11 @@ router.post("/setup", async (req, res) => {
     db.prepare(
       `INSERT INTO exam_batches (batch_id, rubric_json, rubric_hash, zone1_model_hash, zone2_model_hash, certified_at, certified_by)
        VALUES (?, ?, ?, ?, ?, ?, ?)`
-    ).run(batchId, rubricJson, rubricHash, zone1Hash.zone1_model_hash, zone2Hash.zone2_model_hash, certifiedAt, "tamper_test_panel");
+    ).run(batchId, rubricJson, rubricHash, hashes.zone1_model_hash, hashes.zone2_model_hash, certifiedAt, "tamper_test_panel");
     auditChain.append("certify", batchId, rubricHash);
 
     const answerText =
-      "Photosynthesis is the process by which plants use sunlight as their energy source to convert water and carbon dioxide into glucose, releasing oxygen as a byproduct.";
+      "Plants make food by photosynthesis. They use carbon dioxide from air and water from the soil. Chlorophyll in leaves absorbs sunlight, and light energy is necessary. The food produced is glucose, and oxygen is released as a by-product.";
     const result = await evaluationPipeline.submitAndEvaluate({
       batchId,
       studentId: `tamper_test_${Date.now()}`,
@@ -126,7 +123,6 @@ router.post("/setup", async (req, res) => {
   }
 });
 
-// Applies a tamper, runs a check, then always undoes the tamper — even if the check throws.
 async function withRestore(apply, verify) {
   const restore = await apply();
   try {
@@ -136,7 +132,6 @@ async function withRestore(apply, verify) {
   }
 }
 
-// POST /dev/tamper/run  { evaluation_id, vector }
 router.post("/run", async (req, res) => {
   const { evaluation_id, vector } = req.body;
   if (!evaluation_id || !vector) {
@@ -181,16 +176,24 @@ router.post("/run", async (req, res) => {
       }
 
       case "witness_substitution": {
-        const original = evaluation.criterion_scores_json;
-        const rubric = JSON.parse(batch.rubric_json);
-        const n = rubric.criteria.length;
-        const fabScores = Array.from({ length: 10 }, (_, i) => (i < n ? 0.99 : 0));
-        const fabWeights = Array.from({ length: 10 }, (_, i) => (i < n ? Number(rubric.criteria[i].weight) : 0));
-        const fabricated = JSON.stringify({ criterion_scores: fabScores, rubric_weights: fabWeights });
+        const column = evaluation.grade_result_json != null ? "grade_result_json" : "criterion_scores_json";
+        const original = evaluation[column];
+        const fabricated = JSON.stringify({
+          score: 5,
+          decisions: [1, 2, 3, 4, 5].map((index) => ({
+            index,
+            expectation: "fabricated",
+            earned: true,
+            support_similarity: 0.99,
+            contradiction_similarity: 0,
+            reference_similarity: 0.99,
+          })),
+          missing: [],
+        });
         outcome = await withRestore(
           async () => {
-            db.prepare("UPDATE evaluations SET criterion_scores_json = ? WHERE evaluation_id = ?").run(fabricated, evaluation_id);
-            return async () => db.prepare("UPDATE evaluations SET criterion_scores_json = ? WHERE evaluation_id = ?").run(original, evaluation_id);
+            db.prepare(`UPDATE evaluations SET ${column} = ? WHERE evaluation_id = ?`).run(fabricated, evaluation_id);
+            return async () => db.prepare(`UPDATE evaluations SET ${column} = ? WHERE evaluation_id = ?`).run(original, evaluation_id);
           },
           async () => verifyService.runVerification(evaluation_id)
         );
@@ -201,7 +204,7 @@ router.post("/run", async (req, res) => {
         const original = evaluation.final_score;
         outcome = await withRestore(
           async () => {
-            db.prepare("UPDATE evaluations SET final_score = ? WHERE evaluation_id = ?").run(99.9, evaluation_id);
+            db.prepare("UPDATE evaluations SET final_score = ? WHERE evaluation_id = ?").run(original === 0 ? 5 : 0, evaluation_id);
             return async () => db.prepare("UPDATE evaluations SET final_score = ? WHERE evaluation_id = ?").run(original, evaluation_id);
           },
           async () => verifyService.runVerification(evaluation_id)
@@ -257,15 +260,14 @@ router.post("/run", async (req, res) => {
         const pdfBuffer = fs.readFileSync(evaluation.scorecard_path);
         const corrupted = Buffer.from(pdfBuffer);
         corrupted[corrupted.length - 20] = corrupted[corrupted.length - 20] ^ 0xff;
-        const result = await verifyService.verifyScorecard(evaluation_id, evaluation.scorecard_token, corrupted);
-        outcome = result; // nothing was persisted — no restore needed
+        outcome = await verifyService.verifyScorecard(evaluation_id, evaluation.scorecard_token, corrupted);
         break;
       }
 
       case "rubric_edit": {
         const original = batch.rubric_json;
         const rubric = JSON.parse(batch.rubric_json);
-        rubric.criteria[0].weight = Number(rubric.criteria[0].weight) + 4.0;
+        rubric.criteria[0].expectation = `${rubric.criteria[0].expectation} TAMPERED`;
         const tampered = JSON.stringify(rubric);
         outcome = await withRestore(
           async () => {
@@ -278,15 +280,19 @@ router.post("/run", async (req, res) => {
       }
 
       case "wrong_batch": {
-        const [zone1Hash, zone2Hash] = await Promise.all([ml.zone1ModelHash(), ml.zone2ModelHash()]);
+        const hashes = await ml.modelHash();
         const decoyBatchId = newId("batch");
-        const decoyRubric = { criteria: JSON.parse(batch.rubric_json).criteria.map((c) => ({ ...c, weight: Number(c.weight) + 2.0 })) };
+        const decoyRubric = JSON.parse(batch.rubric_json);
+        decoyRubric.criteria = decoyRubric.criteria.map((c, i) => ({
+          ...c,
+          expectation: i === 0 ? `${c.expectation} (decoy)` : c.expectation,
+        }));
         const decoyRubricJson = JSON.stringify(decoyRubric);
         const decoyRubricHash = sha256Hex(decoyRubricJson);
         db.prepare(
           `INSERT INTO exam_batches (batch_id, rubric_json, rubric_hash, zone1_model_hash, zone2_model_hash, certified_at, certified_by)
            VALUES (?, ?, ?, ?, ?, ?, ?)`
-        ).run(decoyBatchId, decoyRubricJson, decoyRubricHash, zone1Hash.zone1_model_hash, zone2Hash.zone2_model_hash, new Date().toISOString(), "tamper_test_panel");
+        ).run(decoyBatchId, decoyRubricJson, decoyRubricHash, hashes.zone1_model_hash, hashes.zone2_model_hash, new Date().toISOString(), "tamper_test_panel");
 
         const original = submission.batch_id;
         outcome = await withRestore(

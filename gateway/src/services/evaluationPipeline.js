@@ -3,10 +3,63 @@ const ml = require("./mlWorkerClient");
 const auditChain = require("./auditChain");
 const { sha256Hex, witnessHashFromRawJson, newId, normalizeId } = require("./hashing");
 const scorecardService = require("./scorecardService");
+const { rubricToGradePayload } = require("./rubric");
 
-// Shared evaluation flow (api_contract.md "Evaluation pipeline" section). Order is
-// load-bearing — do not reorder, in particular do not call /ezkl/prove before the
-// witness_hash is committed.
+function insertEvaluation({
+  evaluationId,
+  submissionId,
+  gradeRaw,
+  witnessHash,
+  proofPublicInputsJson,
+  packedInputsHash,
+  rubricBindingHash,
+  finalScore,
+  proofPath,
+  evaluatedAt,
+}) {
+  const hasLegacy = db.evaluationsHasLegacyScoresColumn && db.evaluationsHasLegacyScoresColumn();
+  if (hasLegacy) {
+    db.prepare(
+      `INSERT INTO evaluations
+         (evaluation_id, submission_id, criterion_scores_json, grade_result_json, witness_hash,
+          proof_public_inputs_json, packed_inputs_hash, rubric_binding_hash, final_score, proof_path, proof_status, evaluated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      evaluationId,
+      submissionId,
+      gradeRaw,
+      gradeRaw,
+      witnessHash,
+      proofPublicInputsJson,
+      packedInputsHash,
+      rubricBindingHash,
+      finalScore,
+      proofPath,
+      "proved",
+      evaluatedAt
+    );
+    return;
+  }
+  db.prepare(
+    `INSERT INTO evaluations
+       (evaluation_id, submission_id, grade_result_json, witness_hash,
+        proof_public_inputs_json, packed_inputs_hash, rubric_binding_hash, final_score, proof_path, proof_status, evaluated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(
+    evaluationId,
+    submissionId,
+    gradeRaw,
+    witnessHash,
+    proofPublicInputsJson,
+    packedInputsHash,
+    rubricBindingHash,
+    finalScore,
+    proofPath,
+    "proved",
+    evaluatedAt
+  );
+}
+
 async function submitAndEvaluate({ batchId, studentId, answerText, inputSource, answerSheetHash }) {
   batchId = normalizeId(batchId);
   studentId = normalizeId(studentId);
@@ -18,7 +71,6 @@ async function submitAndEvaluate({ batchId, studentId, answerText, inputSource, 
   }
   const rubric = JSON.parse(batch.rubric_json);
 
-  // Step 1: input_hash receipt, immediately.
   const submissionId = newId("sub");
   const inputHash = sha256Hex(answerText);
   const submittedAt = new Date().toISOString();
@@ -28,50 +80,31 @@ async function submitAndEvaluate({ batchId, studentId, answerText, inputSource, 
   ).run(submissionId, batchId, studentId, answerText, inputHash, inputSource, answerSheetHash || null, submittedAt);
   auditChain.append("submit", submissionId, inputHash);
 
-  // Step 2: Zone 1 scoring. reference_answer is optional -- Zone1Scorer.score() falls
-  // back to criterion_text when it's absent, so rubrics without it are unaffected.
-  const criteria = rubric.criteria.map((c) => ({
-    criterion_text: c.criterion_text,
-    weight: c.weight,
-    reference_answer: c.reference_answer || null,
-  }));
-  const { raw: zone1Raw, parsed: zone1Parsed } = await ml.zone1Score(answerText, criteria);
+  const { parsed: gradeParsed } = await ml.grade(rubricToGradePayload(rubric, answerText));
+  const gradeRaw = gradeParsed.result_json || JSON.stringify(gradeParsed.result);
 
-  // Step 3: witness_hash committed BEFORE Zone 2 / proving — exact raw JSON string bytes.
-  const witnessHash = witnessHashFromRawJson(zone1Raw);
+  const witnessHash = witnessHashFromRawJson(gradeRaw);
   const evaluationId = newId("eval");
   auditChain.append("witness_commit", evaluationId, witnessHash);
 
-  // Step 4: prove — same criterion_scores/rubric_weights just witness-committed.
-  const proveResult = await ml.ezklProve(
-    zone1Parsed.criterion_scores,
-    zone1Parsed.rubric_weights,
-    evaluationId
-  );
+  const proveResult = await ml.prove(gradeParsed.grade_id, evaluationId);
 
-  // Step 5: persist.
   const evaluatedAt = new Date().toISOString();
-  db.prepare(
-    `INSERT INTO evaluations
-       (evaluation_id, submission_id, criterion_scores_json, witness_hash, proof_public_inputs_json, poseidon_commitment, final_score, proof_path, proof_status, evaluated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(
+  insertEvaluation({
     evaluationId,
     submissionId,
-    zone1Raw,
+    gradeRaw,
     witnessHash,
-    JSON.stringify(proveResult.proof_public_inputs),
-    proveResult.poseidon_commitment,
-    proveResult.final_score,
-    proveResult.proof_path,
-    "proved",
-    evaluatedAt
-  );
+    proofPublicInputsJson: JSON.stringify(proveResult.proof_public_inputs),
+    packedInputsHash: proveResult.packed_inputs_hash,
+    rubricBindingHash: gradeParsed.rubric_binding_hash,
+    finalScore: proveResult.final_score,
+    proofPath: proveResult.proof_path,
+    evaluatedAt,
+  });
   auditChain.append("proof_generated", evaluationId, sha256Hex(proveResult.proof_path));
 
-  // Step 6: scorecard.
   const scorecard = await scorecardService.generateScorecard(evaluationId);
-
   const evaluation = db.prepare("SELECT * FROM evaluations WHERE evaluation_id = ?").get(evaluationId);
 
   return {

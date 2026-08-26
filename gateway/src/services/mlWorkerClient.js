@@ -24,7 +24,7 @@ async function postRaw(path, body) {
     }
     throw new MlWorkerError(res.status, parsed);
   }
-  return text; // raw response body string
+  return text;
 }
 
 async function getJson(path) {
@@ -42,52 +42,32 @@ async function getJson(path) {
   return JSON.parse(text);
 }
 
-// Returns { raw, parsed } — `raw` is the exact response body string, which is what
-// witness_hash must be computed over (numeric precision contract, plan Part B item 1).
-async function zone1Score(answerText, criteria) {
-  const raw = await postRaw("/zone1/score", { answer_text: answerText, criteria });
+async function grade(payload) {
+  const raw = await postRaw("/grade", payload);
   return { raw, parsed: JSON.parse(raw) };
 }
 
-async function zone2Evaluate(criterionScores, rubricWeights) {
-  const raw = await postRaw("/zone2/evaluate", {
-    criterion_scores: criterionScores,
-    rubric_weights: rubricWeights,
-  });
+async function prove(gradeId, tag) {
+  const raw = await postRaw("/prove", { grade_id: gradeId, tag });
   return JSON.parse(raw);
 }
 
-async function ezklProve(criterionScores, rubricWeights, tag) {
-  const raw = await postRaw("/ezkl/prove", {
-    criterion_scores: criterionScores,
-    rubric_weights: rubricWeights,
-    tag,
-  });
+async function verifyProof(proofPath) {
+  const raw = await postRaw("/verify", { proof_path: proofPath });
   return JSON.parse(raw);
 }
 
-async function ezklVerify(proofPath) {
-  const raw = await postRaw("/ezkl/verify", { proof_path: proofPath });
+async function recomputeRubricBinding(payload) {
+  const raw = await postRaw("/recompute-rubric-binding", payload);
   return JSON.parse(raw);
 }
 
-// Eval 1.5: independently recompute Poseidon(criterion_scores ++ rubric_weights)
-// from arbitrary (typically DB-stored) values, for the new poseidon_commitment check.
-async function ezklRecomputeCommitment(criterionScores, rubricWeights, tag) {
-  const raw = await postRaw("/ezkl/recompute-commitment", {
-    criterion_scores: criterionScores,
-    rubric_weights: rubricWeights,
-    tag,
-  });
-  return JSON.parse(raw);
+async function modelHash() {
+  return getJson("/model-hash");
 }
 
-async function zone1ModelHash() {
-  return getJson("/zone1/model-hash");
-}
-
-async function zone2ModelHash() {
-  return getJson("/zone2/model-hash");
+async function questions() {
+  return getJson("/questions");
 }
 
 async function ocrTranscribe(fileBuffer, filename, mimeType) {
@@ -109,12 +89,11 @@ async function ocrTranscribe(fileBuffer, filename, mimeType) {
 
 module.exports = {
   MlWorkerError,
-  zone1Score,
-  zone2Evaluate,
-  ezklProve,
-  ezklVerify,
-  ezklRecomputeCommitment,
-  zone1ModelHash,
-  zone2ModelHash,
+  grade,
+  prove,
+  verifyProof,
+  recomputeRubricBinding,
+  modelHash,
+  questions,
   ocrTranscribe,
 };

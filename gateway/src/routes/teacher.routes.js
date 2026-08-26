@@ -7,56 +7,71 @@ const auditChain = require("../services/auditChain");
 const evaluationPipeline = require("../services/evaluationPipeline");
 const { sha256Hex, sha256Buffer, newId, normalizeId } = require("../services/hashing");
 const { requireRole } = require("../middleware/roleAuth");
+const { normalizeRubric, validateRubric } = require("../services/rubric");
 
 const router = express.Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
 
 router.use(requireRole("teacher"));
 
-// POST /teacher/batches — create + certify a batch.
+router.get("/questions", async (req, res) => {
+  try {
+    const data = await ml.questions();
+    res.json(data);
+  } catch (e) {
+    res.status(502).json({ error: "ml_worker_unreachable", detail: e.message });
+  }
+});
+
 router.post("/batches", async (req, res) => {
   const { rubric, certifiedBy } = req.body;
-  if (!rubric || !Array.isArray(rubric.criteria) || rubric.criteria.length === 0) {
-    return res.status(422).json({ error: "bad_rubric", detail: "rubric.criteria must be a non-empty array" });
-  }
-  if (rubric.criteria.length > 10) {
-    return res.status(422).json({ error: "too_many_criteria", detail: "max 10 criteria" });
-  }
+  const check = validateRubric(rubric);
+  if (!check.ok) return res.status(422).json({ error: check.error, detail: check.detail });
 
-  let zone1Hash, zone2Hash;
+  let hashes;
   try {
-    [zone1Hash, zone2Hash] = await Promise.all([ml.zone1ModelHash(), ml.zone2ModelHash()]);
+    hashes = await ml.modelHash();
   } catch (e) {
     return res.status(502).json({ error: "ml_worker_unreachable", detail: e.message });
   }
 
+  const normalized = normalizeRubric(rubric);
   const batchId = newId("batch");
-  const rubricJson = JSON.stringify(rubric);
+  const rubricJson = JSON.stringify(normalized);
   const rubricHash = sha256Hex(rubricJson);
   const certifiedAt = new Date().toISOString();
 
   db.prepare(
     `INSERT INTO exam_batches (batch_id, rubric_json, rubric_hash, zone1_model_hash, zone2_model_hash, certified_at, certified_by)
      VALUES (?, ?, ?, ?, ?, ?, ?)`
-  ).run(batchId, rubricJson, rubricHash, zone1Hash.zone1_model_hash, zone2Hash.zone2_model_hash, certifiedAt, certifiedBy || req.actorId);
+  ).run(
+    batchId,
+    rubricJson,
+    rubricHash,
+    hashes.zone1_model_hash,
+    hashes.zone2_model_hash,
+    certifiedAt,
+    certifiedBy || req.actorId
+  );
 
   auditChain.append("certify", batchId, rubricHash);
 
   res.status(201).json({
     batch_id: batchId,
     rubric_hash: rubricHash,
-    zone1_model_hash: zone1Hash.zone1_model_hash,
-    zone2_model_hash: zone2Hash.zone2_model_hash,
+    zone1_model_hash: hashes.zone1_model_hash,
+    zone2_model_hash: hashes.zone2_model_hash,
+    embedder_hash: hashes.embedder_hash,
+    circuit_hash: hashes.circuit_hash,
     certified_at: certifiedAt,
   });
 });
 
-// GET /teacher/batches/:batch_id/submissions — list for review.
 router.get("/batches/:batch_id/submissions", (req, res) => {
   const batchId = normalizeId(req.params.batch_id);
   const rows = db
     .prepare(
-      `SELECT s.*, e.evaluation_id, e.final_score, e.proof_status, e.criterion_scores_json, e.witness_hash
+      `SELECT s.*, e.evaluation_id, e.final_score, e.proof_status, ${db.gradeResultSelectSql("e")}, e.witness_hash
        FROM submissions s LEFT JOIN evaluations e ON e.submission_id = s.submission_id
        WHERE s.batch_id = ? ORDER BY s.submitted_at ASC`
     )
@@ -64,7 +79,32 @@ router.get("/batches/:batch_id/submissions", (req, res) => {
   res.json({ submissions: rows });
 });
 
-// POST /teacher/submissions/:batch_id/upload-answer-sheet — OCR ingestion (plan Part C).
+router.post("/submissions/:batch_id/typed-answer", async (req, res) => {
+  const batch_id = normalizeId(req.body?.batch_id) || normalizeId(req.params.batch_id);
+  const student_id = normalizeId(req.body?.student_id);
+  const answer_text = req.body?.answer_text;
+  if (!student_id) return res.status(422).json({ error: "missing_student_id" });
+  if (!batch_id) return res.status(422).json({ error: "missing_batch_id" });
+  if (!answer_text || !String(answer_text).trim()) {
+    return res.status(422).json({ error: "missing_answer_text" });
+  }
+
+  try {
+    const result = await evaluationPipeline.submitAndEvaluate({
+      batchId: batch_id,
+      studentId: student_id,
+      answerText: String(answer_text),
+      inputSource: "student_typed",
+    });
+    res.status(201).json(result);
+  } catch (e) {
+    if (e.code === "BATCH_NOT_FOUND") {
+      return res.status(404).json({ error: "batch_not_found", detail: `No certified batch with id '${batch_id}'` });
+    }
+    res.status(502).json({ error: "evaluation_failure", detail: e.message });
+  }
+});
+
 router.post("/submissions/:batch_id/upload-answer-sheet", upload.single("file"), async (req, res) => {
   const batch_id = normalizeId(req.body?.batch_id) || normalizeId(req.params.batch_id);
   const student_id = normalizeId(req.body?.student_id);
@@ -83,12 +123,6 @@ router.post("/submissions/:batch_id/upload-answer-sheet", upload.single("file"),
   try {
     ocrResult = await ml.ocrTranscribe(req.file.buffer, req.file.originalname, req.file.mimetype);
   } catch (e) {
-    // e.body is the ML-Worker's structured {error, detail} (see mlWorkerClient.js) when
-    // the failure came from a clean HTTP error response; unwrap it for a legible message
-    // instead of surfacing the raw "ML-Worker error 503: {...}" wrapper. Distinguish
-    // "not configured" (no GEMINI_API_KEY set) from "configured but the live call failed"
-    // (bad key, quota, network, unreadable image) so the Teacher view can say something
-    // more useful than a generic failure.
     const inner = e.body?.detail || e.body;
     const errorType = inner?.error || "ocr_failure";
     const detail = inner?.detail || e.message;
@@ -116,14 +150,13 @@ router.post("/submissions/:batch_id/upload-answer-sheet", upload.single("file"),
   }
 });
 
-// POST /teacher/evaluations/:evaluation_id/override
 router.post("/evaluations/:evaluation_id/override", (req, res) => {
   const { evaluation_id } = req.params;
   const { overriddenScore, reason } = req.body;
   const evaluation = db.prepare("SELECT * FROM evaluations WHERE evaluation_id = ?").get(evaluation_id);
   if (!evaluation) return res.status(404).json({ error: "evaluation_not_found" });
-  if (typeof overriddenScore !== "number") {
-    return res.status(422).json({ error: "bad_overridden_score" });
+  if (!Number.isInteger(overriddenScore) || overriddenScore < 0 || overriddenScore > 5) {
+    return res.status(422).json({ error: "bad_overridden_score", detail: "overriddenScore must be an integer 0–5" });
   }
 
   const overrideId = newId("override");
@@ -135,7 +168,13 @@ router.post("/evaluations/:evaluation_id/override", (req, res) => {
 
   auditChain.append("override", overrideId, sha256Hex(String(overriddenScore)));
 
-  res.status(201).json({ override_id: overrideId, evaluation_id, original_score: evaluation.final_score, overridden_score: overriddenScore, overridden_at: overriddenAt });
+  res.status(201).json({
+    override_id: overrideId,
+    evaluation_id,
+    original_score: evaluation.final_score,
+    overridden_score: overriddenScore,
+    overridden_at: overriddenAt,
+  });
 });
 
 module.exports = router;
