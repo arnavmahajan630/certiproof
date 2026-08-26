@@ -37,6 +37,7 @@ the proof's own public `instances` value exactly (verified byte-for-byte).
 import asyncio
 import hashlib
 import json
+import logging
 import os
 
 import ezkl
@@ -54,6 +55,12 @@ VK_PATH = os.path.join(CIRCUIT_DIR, "vk.key")
 PK_PATH = os.path.join(CIRCUIT_DIR, "pk.key")
 CAL_DATA_PATH = os.path.join(CIRCUIT_DIR, "cal_data.json")
 MODEL_HASH_PATH = os.path.join(CIRCUIT_DIR, "zone2_model_hash.txt")
+# Written only after a successful hashed-input setup. Distinguishes a finished
+# Eval 1.5 circuit from a public-input one whose settings.json was overwritten
+# by a partial rebuild (gen_settings/calibrate succeeded, compile/setup did not).
+HASHED_MARKER_PATH = os.path.join(CIRCUIT_DIR, "input_visibility_hashed")
+
+logger = logging.getLogger("certiproof.ml-worker.ezkl")
 
 
 def _sha256_file(path: str) -> str:
@@ -84,14 +91,43 @@ def circuit_is_ready() -> bool:
     )
 
 
+def _input_visibility():
+    if not os.path.exists(SETTINGS_PATH):
+        return ""
+    with open(SETTINGS_PATH) as f:
+        settings = json.load(f)
+    return settings.get("run_args", {}).get("input_visibility", "")
+
+
+def _uses_hashed_inputs() -> bool:
+    vis = _input_visibility()
+    if isinstance(vis, str):
+        return vis.lower().startswith("hashed")
+    if isinstance(vis, dict):
+        return any(str(k).lower().startswith("hashed") for k in vis)
+    return False
+
+
 async def build_circuit(force: bool = False):
     """Full one-time setup: settings -> calibrate -> compile -> srs -> trusted setup.
     Also computes zone2_model_hash = sha256(onnx || settings || compiled || vk) —
     a later swap of the model, circuit settings (incl. `scale`), or verifying key
     all count as a certification-breaking change.
+
+    An on-disk circuit built with public inputs is treated as stale: Eval 1.5
+    requires `input_visibility=hashed` so the Poseidon commitment is actually a
+    public instance. Reusing the old circuit makes /verify compare the stored
+    commitment against instances[0][0] (the first quantized score) and every
+    evaluation looks invalid.
     """
-    if circuit_is_ready() and not force:
+    if circuit_is_ready() and not force and _uses_hashed_inputs() and os.path.exists(HASHED_MARKER_PATH):
         return read_model_hash()
+
+    if circuit_is_ready() and not _uses_hashed_inputs():
+        logger.warning(
+            "on-disk circuit has input_visibility=%r; rebuilding with hashed inputs",
+            _input_visibility(),
+        )
 
     run_args = ezkl.PyRunArgs()
     run_args.input_visibility = "hashed"  # Eval 1.5: private witness, Poseidon commitment public
@@ -104,6 +140,13 @@ async def build_circuit(force: bool = False):
     cal_data = _calibration_data()
     json.dump(cal_data, open(CAL_DATA_PATH, "w"))
     ezkl.calibrate_settings(CAL_DATA_PATH, ONNX_PATH, SETTINGS_PATH, target="resources")
+
+    if not _uses_hashed_inputs():
+        raise RuntimeError(
+            f"circuit settings have input_visibility={_input_visibility()!r} after "
+            "calibrate_settings; Eval 1.5 requires hashed so the Poseidon commitment "
+            "is a public proof instance"
+        )
 
     ok = ezkl.compile_circuit(ONNX_PATH, COMPILED_PATH, SETTINGS_PATH)
     assert ok, "compile_circuit failed"
@@ -123,6 +166,8 @@ async def build_circuit(force: bool = False):
     ).hexdigest()
     with open(MODEL_HASH_PATH, "w") as f:
         f.write(model_hash)
+    with open(HASHED_MARKER_PATH, "w") as f:
+        f.write("hashed\n")
 
     return model_hash
 
@@ -231,12 +276,17 @@ def verify(proof_path: str) -> dict:
     with open(proof_path) as f:
         proof_json = json.load(f)
 
-    # instances[0][0] = the (single, whole-input) Poseidon commitment field element,
-    # in ezkl.poseidon_hash's own format (LE hex, no 0x prefix) -- confirmed live to
-    # be the exact same string convention `_commitment_from_witness` produces, so
-    # the Gateway can string-compare directly with no reformatting.
+    # With hashed inputs the public instances are the Poseidon commitment plus
+    # the public output(s). A pre-Eval-1.5 public-input circuit instead publishes
+    # all 20 quantized inputs + the output (21 instances) — instances[0][0] is
+    # then the first score, not a commitment, and string-comparing it against
+    # ezkl.poseidon_hash is guaranteed to fail.
     instances = proof_json.get("instances") or [[]]
-    embedded_commitment = instances[0][0] if instances and instances[0] else None
+    inst0 = instances[0] if instances else []
+    if len(inst0) > 4:
+        embedded_commitment = None
+    else:
+        embedded_commitment = inst0[0] if inst0 else None
 
     return {
         "verified": bool(ok),

@@ -11,6 +11,14 @@ const OCR_STEPS = [
   "Zone 2: aggregation + EZKL proving",
 ];
 
+const CHECK_LABEL = {
+  proof_validity: "ZK Proof",
+  poseidon_commitment: "Poseidon Commitment",
+  witness_hash: "Witness Hash",
+  model_rubric_commitment: "Model / Rubric Commitment",
+  audit_chain_integrity: "Audit Chain Integrity",
+};
+
 function scoreBand(score) {
   if (score >= 70) return "";
   if (score >= 40) return "mid";
@@ -466,9 +474,22 @@ function BatchReviewPanel({ teacherId, batchId, setBatchId }) {
                     </div>
                   )}
                   {selectedProof && selectedProof !== "checking" && (
-                    <div className={`status ${selectedProof.overall_valid ? "ok" : "fail"}`}>
-                      {selectedProof.overall_valid ? "✓ Evaluation Valid" : "✗ Evaluation Invalid"}
-                    </div>
+                    <>
+                      <div className={`status ${selectedProof.overall_valid ? "ok" : "fail"}`}>
+                        {selectedProof.overall_valid ? "✓ Evaluation Valid" : "✗ Evaluation Invalid"}
+                      </div>
+                      {selectedProof.error && <p className="muted">{selectedProof.error}</p>}
+                      {Array.isArray(selectedProof.checks) && (
+                        <ul className="check-list">
+                          {selectedProof.checks.map((c) => (
+                            <li className={c.passed ? "ok" : "fail"} key={c.name}>
+                              {c.passed ? "✓" : "✗"} {CHECK_LABEL[c.name] || c.name}
+                              {c.detail && <span className="check-note">({c.detail})</span>}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </>
                   )}
 
                   <dl>

@@ -60,6 +60,14 @@ docker compose ps                  # health status of all three
 docker compose down                # stop (add -v to also wipe cache volumes)
 ```
 
+**Code changes do not need an image rebuild.** Source is bind-mounted: save a frontend file and the browser hot-reloads; save gateway JS and Node restarts itself; for Python, `docker compose restart ml-worker`.
+
+Only rebuild when `Dockerfile`, `package.json`, or `requirements.txt` changed — and pass `--no-deps` so compose does not also rebuild ml-worker (the pip/torch layer):
+
+```bash
+docker compose up -d --build --no-deps gateway     # or frontend, or ml-worker
+```
+
 <details>
 <summary><strong>Cross-platform & permissions notes</strong> — read if something's not building/writable</summary>
 
