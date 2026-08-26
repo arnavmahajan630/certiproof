@@ -5,7 +5,7 @@ import uuid
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from pydantic import BaseModel
 
-from app.ocr.gemini_client import GeminiNotConfigured, GeminiRequestFailed
+from app.ocr.gemini_client import GeminiNotConfigured, GeminiRequestFailed, NotAnAnswerSheet
 from app.ocr.gemini_client import transcribe as gemini_transcribe
 from app.zk import ezkl_pipeline as zk
 from app.zone1.encoder import MAX_CRITERIA, get_scorer
@@ -159,6 +159,8 @@ async def ocr_transcribe(file: UploadFile = File(...)):
         )
     except GeminiNotConfigured as e:
         raise HTTPException(status_code=503, detail={"error": "gemini_not_configured", "detail": str(e)})
+    except NotAnAnswerSheet as e:
+        raise HTTPException(status_code=422, detail={"error": "not_an_answer_sheet", "detail": str(e)})
     except GeminiRequestFailed as e:
         raise HTTPException(status_code=502, detail={"error": "ocr_failure", "detail": str(e)})
     except Exception as e:

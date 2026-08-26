@@ -1,5 +1,18 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "../api/client.js";
+import { decodeScorecardQr } from "../qrDecode.js";
+
+const CHECK_LABEL = {
+  scorecard_hash: "Scorecard file",
+  scorecard_token: "Scorecard QR token",
+  scorecard_parse: "Scorecard QR / VERIFY-ID",
+  lookup: "Evaluation lookup",
+  proof_validity: "ZK proof",
+  poseidon_commitment: "Poseidon commitment",
+  witness_hash: "Witness hash",
+  model_rubric_commitment: "Model / rubric",
+  audit_chain_integrity: "Audit chain",
+};
 
 function formatWhen(iso) {
   if (!iso) return "—";
@@ -22,7 +35,7 @@ function parseScores(json) {
   }
 }
 
-export default function Student() {
+export default function Student({ initialScan }) {
   const [studentId, setStudentId] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -66,6 +79,8 @@ export default function Student() {
 
   return (
     <div className="student-view">
+      <VerifyScorecardPanel initialScan={initialScan} />
+
       <section className="panel">
         <h2>Your results</h2>
         <p className="muted">
@@ -201,5 +216,150 @@ export default function Student() {
         </section>
       )}
     </div>
+  );
+}
+
+function VerifyScorecardPanel({ initialScan }) {
+  const [dragActive, setDragActive] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const [result, setResult] = useState(null);
+
+  const runScan = async (payload) => {
+    setBusy(true);
+    setError(null);
+    setResult(null);
+    try {
+      const data = await api.verifyScorecardScan(payload);
+      setResult(data);
+    } catch (err) {
+      if (err.body?.checks) setResult(err.body);
+      else setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    if (initialScan?.evaluation_id && initialScan?.token) {
+      runScan({ evaluation_id: initialScan.evaluation_id, token: initialScan.token });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const acceptFile = async (file) => {
+    if (!file || busy) return;
+    setBusy(true);
+    setError(null);
+    setResult(null);
+    try {
+      if (file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")) {
+        const fd = new FormData();
+        fd.append("file", file);
+        const data = await api.verifyScorecard(fd);
+        setResult(data);
+        return;
+      }
+      if (!file.type.startsWith("image/")) {
+        setError("Upload the scorecard PDF, or a photo of the printed QR code.");
+        return;
+      }
+      const qrPayload = await decodeScorecardQr(file);
+      if (!qrPayload) {
+        setError("Could not read a QR code in that photo. Try the PDF, or a closer shot of the code.");
+        return;
+      }
+      const data = await api.verifyScorecardScan({ qr_payload: qrPayload });
+      setResult(data);
+    } catch (err) {
+      if (err.body?.checks) setResult(err.body);
+      else setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onDrop = (e) => {
+    e.preventDefault();
+    setDragActive(false);
+    acceptFile(e.dataTransfer.files?.[0] || null);
+  };
+
+  const card = result?.evaluation;
+
+  return (
+    <section className="panel">
+      <h2>Verify my scorecard</h2>
+      <p className="muted">
+        Upload the issued PDF, or a photo of the printed QR code. We check the QR token against the
+        evaluation on file and show your score plus whether the cryptographic checks still pass.
+      </p>
+
+      <div
+        className={`dropzone${dragActive ? " active" : ""}`}
+        onDragOver={(e) => {
+          e.preventDefault();
+          setDragActive(true);
+        }}
+        onDragLeave={() => setDragActive(false)}
+        onDrop={onDrop}
+      >
+        <p className="dropzone-hint">{busy ? "Checking scorecard..." : "Drop the scorecard PDF or a QR photo"}</p>
+        <p className="dropzone-or">or</p>
+        <label className="file-picker-btn" htmlFor="scorecard-input">
+          Choose file
+        </label>
+        <input
+          id="scorecard-input"
+          className="file-input-hidden"
+          type="file"
+          accept="application/pdf,image/*"
+          onChange={(e) => acceptFile(e.target.files?.[0] || null)}
+          disabled={busy}
+        />
+        <p className="dropzone-note">PDF (full file integrity) or JPG/PNG of the QR</p>
+      </div>
+
+      {error && <div className="status fail">✗ {error}</div>}
+
+      {result && (
+        <div className="result-box">
+          <div className={`status ${result.overall_valid ? "ok" : "fail"}`}>
+            {result.overall_valid ? "✓ Scorecard valid" : "✗ Scorecard could not be verified"}
+          </div>
+
+          {card?.final_score != null && (
+            <div className="score-hero" style={{ justifyContent: "center", marginTop: 12 }}>
+              <span className="value">{Math.round(card.final_score)}</span>
+              <span className="of">/ 100</span>
+            </div>
+          )}
+
+          {card && (
+            <dl>
+              <dt>Student ID</dt>
+              <dd>{card.student_id}</dd>
+              <dt>Evaluation ID</dt>
+              <dd className="mono small">{card.evaluation_id}</dd>
+              <dt>Submitted</dt>
+              <dd>{formatWhen(card.submitted_at)}</dd>
+              <dt>Evaluated</dt>
+              <dd>{formatWhen(card.evaluated_at)}</dd>
+            </dl>
+          )}
+
+          {Array.isArray(result.checks) && (
+            <ul className="check-list">
+              {result.checks.map((c) => (
+                <li className={c.passed ? "ok" : "fail"} key={c.name}>
+                  {c.passed ? "✓" : "✗"} {CHECK_LABEL[c.name] || c.name}
+                  {c.detail && <span className="check-note">({c.detail})</span>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </section>
   );
 }

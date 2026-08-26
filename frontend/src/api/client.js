@@ -88,6 +88,12 @@ export const api = {
       headers: withRole("student"),
       body: formData,
     }),
+  verifyScorecardScan: (payload) =>
+    req("/student/verify-scorecard-scan", {
+      method: "POST",
+      headers: withRole("student"),
+      body: JSON.stringify(payload),
+    }),
 
   // Auditor
   verify: (params) => req(`/verify?${new URLSearchParams(params)}`, { headers: withRole("auditor") }),

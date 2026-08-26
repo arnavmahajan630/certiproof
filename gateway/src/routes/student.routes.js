@@ -13,6 +13,22 @@ const { normalizeId } = require("../services/hashing");
 const router = express.Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
 
+function studentFacingCard(evaluationId) {
+  const bundle = verifyService.getEvaluationBundle(evaluationId);
+  if (!bundle) return null;
+  const { evaluation, submission } = bundle;
+  return {
+    evaluation_id: evaluation.evaluation_id,
+    student_id: submission.student_id,
+    batch_id: submission.batch_id,
+    final_score: evaluation.final_score,
+    submitted_at: submission.submitted_at,
+    evaluated_at: evaluation.evaluated_at,
+    scorecard_generated_at: evaluation.scorecard_generated_at,
+    proof_status: evaluation.proof_status,
+  };
+}
+
 // POST /student/submissions — typed answer submission. Synchronous: the response only
 // returns once the full pipeline (Zone1 -> witness commit -> Zone2/prove -> persist ->
 // scorecard) has completed.
@@ -100,17 +116,39 @@ router.post("/verify-scorecard", upload.single("file"), async (req, res) => {
     return res.status(422).json({ error: "unreadable_pdf", detail: e.message });
   }
 
-  const parsedLine = scorecardService.parseVerifyLine(text);
+  const parsedLine = scorecardService.parseVerifyLine(text) || scorecardService.parseVerifyUrl(text);
   if (!parsedLine) {
     return res.status(422).json({
       overall_valid: false,
       checks: [{ name: "scorecard_parse", passed: false, detail: "could not find embedded VERIFY-ID in this PDF" }],
       diff: null,
+      evaluation: null,
     });
   }
 
   const result = await verifyService.verifyScorecard(parsedLine.evaluationId, parsedLine.scorecardToken, req.file.buffer);
-  res.json(result);
+  res.json({ ...result, evaluation: studentFacingCard(parsedLine.evaluationId) });
+});
+
+// POST /student/verify-scorecard-scan — QR payload {evaluation_id, token}.
+// Used when the student photographs the printed scorecard (bytes won't match the PDF hash).
+router.post("/verify-scorecard-scan", requireRole("student"), async (req, res) => {
+  const parsed =
+    scorecardService.parseVerifyUrl(req.body?.qr_payload) ||
+    (req.body?.evaluation_id && req.body?.token
+      ? { evaluationId: String(req.body.evaluation_id).trim(), scorecardToken: String(req.body.token).trim() }
+      : null);
+  if (!parsed?.evaluationId || !parsed?.scorecardToken) {
+    return res.status(422).json({
+      overall_valid: false,
+      checks: [{ name: "scorecard_parse", passed: false, detail: "QR did not contain an evaluation id and token" }],
+      diff: null,
+      evaluation: null,
+    });
+  }
+
+  const result = await verifyService.verifyScorecardToken(parsed.evaluationId, parsed.scorecardToken);
+  res.json({ ...result, evaluation: studentFacingCard(parsed.evaluationId) });
 });
 
 module.exports = router;

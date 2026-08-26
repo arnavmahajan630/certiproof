@@ -16,10 +16,28 @@ from google.genai import types
 logger = logging.getLogger("certiproof.ml-worker.ocr")
 
 TRANSCRIBE_PROMPT = (
-    "You are transcribing a photographed or scanned handwritten exam answer sheet. "
-    "Transcribe the student's written answer text exactly as written, correcting only "
-    "obvious OCR artifacts (not spelling/grammar). Output only the transcribed answer "
-    "text, no commentary, no markdown formatting."
+    "You are transcribing a photographed or scanned exam answer sheet. "
+    "If the image contains a student's written or typed answer, transcribe that text "
+    "exactly as written, correcting only obvious OCR artifacts (not spelling/grammar). "
+    "Output only the transcribed answer text, no commentary, no markdown formatting. "
+    "If the image is not an exam answer sheet — for example a landscape, selfie, "
+    "screenshot, blank page, or any photo with no student answer writing — output "
+    "exactly this single line and nothing else: NO_ANSWER_TEXT"
+)
+
+# Gemini still sometimes describes the photo instead of emitting the sentinel.
+# Match that failure mode too so a scenery shot cannot enter the grader.
+_NO_ANSWER_PHRASES = (
+    "no handwritten text",
+    "no handwritten exam",
+    "no exam answer sheet",
+    "no text to transcribe",
+    "there is no written",
+    "not an exam answer",
+    "does not contain any handwritten",
+    "does not contain a written",
+    "no student answer",
+    "no answer sheet",
 )
 
 _ALLOWED_MIME = {
@@ -47,6 +65,10 @@ class GeminiRequestFailed(Exception):
     """The API key is present but the live call itself failed (bad key, quota,
     network, model unavailable, etc). Wraps the SDK's raw error with a short,
     stable message instead of leaking its full exception text to callers."""
+
+
+class NotAnAnswerSheet(Exception):
+    """The image was readable but is not an exam answer sheet (landscape, blank, etc)."""
 
 
 _client: "genai.Client | None" = None
@@ -102,6 +124,16 @@ def _extract_answer_text(response) -> str:
     return "\n".join(chunks).strip()
 
 
+def _looks_like_no_answer(text: str) -> bool:
+    stripped = (text or "").strip()
+    if not stripped:
+        return True
+    if stripped.upper() == "NO_ANSWER_TEXT":
+        return True
+    low = stripped.lower()
+    return any(p in low for p in _NO_ANSWER_PHRASES)
+
+
 def _empty_response_reason(response) -> str:
     feedback = getattr(response, "prompt_feedback", None)
     block = getattr(feedback, "block_reason", None) if feedback is not None else None
@@ -145,6 +177,10 @@ def transcribe(image_bytes: bytes, mime_type: str = "image/jpeg") -> dict:
     if not answer_text:
         raise GeminiRequestFailed(
             f"Gemini returned an empty transcription — {_empty_response_reason(response)}"
+        )
+    if _looks_like_no_answer(answer_text):
+        raise NotAnAnswerSheet(
+            "This image is not an exam answer sheet — no student writing was found, so it was not graded."
         )
     raw_response_hash = hashlib.sha256(str(response).encode("utf-8", errors="ignore")).hexdigest()
     return {"answer_text": answer_text, "ocr_raw_response_hash": raw_response_hash}

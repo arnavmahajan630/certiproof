@@ -8,9 +8,18 @@ import "./App.css";
 
 const ROLE_LABEL = { student: "Student", teacher: "Teacher", auditor: "Auditor" };
 
+function scorecardScanFromUrl() {
+  const params = new URLSearchParams(window.location.search);
+  const evaluationId = params.get("evaluation_id");
+  const token = params.get("token");
+  if (evaluationId && token) return { evaluation_id: evaluationId, token };
+  return null;
+}
+
 function App() {
-  const [view, setView] = useState("landing");
+  const [view, setView] = useState(() => (scorecardScanFromUrl() ? "student" : "landing"));
   const [apiUp, setApiUp] = useState(null);
+  const [scorecardScan] = useState(() => scorecardScanFromUrl());
 
   useEffect(() => {
     api.health().then(() => setApiUp(true)).catch(() => setApiUp(false));
@@ -42,7 +51,7 @@ function App() {
       </div>
 
       <main className={`main${view === "student" ? " student-main" : ""}`}>
-        {view === "student" && <Student />}
+        {view === "student" && <Student initialScan={scorecardScan} />}
         {view === "teacher" && <Teacher />}
         {view === "auditor" && <Auditor />}
       </main>

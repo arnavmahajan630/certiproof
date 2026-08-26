@@ -19,9 +19,24 @@ function verifyLine(evaluationId, scorecardToken) {
 }
 
 function parseVerifyLine(text) {
-  const match = text.match(/VERIFY-ID:\s*([A-Za-z0-9_-]+):([0-9a-f]+)/);
+  const match = String(text || "").match(/VERIFY-ID:\s*([A-Za-z0-9_-]+):([0-9a-f]+)/);
   if (!match) return null;
   return { evaluationId: match[1], scorecardToken: match[2] };
+}
+
+function parseVerifyUrl(raw) {
+  const text = String(raw || "").trim();
+  const fromLine = parseVerifyLine(text);
+  if (fromLine) return fromLine;
+  try {
+    const url = new URL(text);
+    const evaluationId = url.searchParams.get("evaluation_id");
+    const scorecardToken = url.searchParams.get("token");
+    if (evaluationId && scorecardToken) return { evaluationId, scorecardToken };
+  } catch {
+    /* not a URL */
+  }
+  return null;
 }
 
 async function generateScorecard(evaluationId) {
@@ -90,4 +105,4 @@ async function generateScorecard(evaluationId) {
   return { scorecardHash, scorecardToken, scorecardPath, generatedAt };
 }
 
-module.exports = { generateScorecard, parseVerifyLine, SCORECARDS_DIR };
+module.exports = { generateScorecard, parseVerifyLine, parseVerifyUrl, SCORECARDS_DIR };

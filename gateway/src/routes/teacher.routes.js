@@ -92,7 +92,8 @@ router.post("/submissions/:batch_id/upload-answer-sheet", upload.single("file"),
     const inner = e.body?.detail || e.body;
     const errorType = inner?.error || "ocr_failure";
     const detail = inner?.detail || e.message;
-    const status = errorType === "gemini_not_configured" ? 503 : 502;
+    const status =
+      errorType === "gemini_not_configured" ? 503 : errorType === "not_an_answer_sheet" ? 422 : 502;
     return res.status(status).json({ error: errorType, detail });
   }
 

@@ -240,4 +240,37 @@ async function verifyScorecard(evaluationId, scorecardToken, uploadedPdfBuffer) 
   };
 }
 
-module.exports = { runVerification, verifyScorecard, getEvaluationBundle };
+// QR-scan path: the printed scorecard's QR encodes evaluation_id + token.
+// A photo of the paper cannot match scorecard_hash (different bytes than the
+// issued PDF), so token match is the integrity check for this path.
+async function verifyScorecardToken(evaluationId, scorecardToken) {
+  const evaluation = db.prepare("SELECT * FROM evaluations WHERE evaluation_id = ?").get(evaluationId);
+  if (!evaluation) {
+    return {
+      overall_valid: false,
+      checks: [{ name: "lookup", passed: false, detail: "evaluation_id not found" }],
+      diff: null,
+    };
+  }
+
+  const tokenPassed = scorecardToken && scorecardToken === evaluation.scorecard_token;
+  const checks = [
+    {
+      name: "scorecard_token",
+      passed: !!tokenPassed,
+      detail: tokenPassed ? null : "QR token does not match this evaluation's issued scorecard",
+    },
+  ];
+  if (!tokenPassed) {
+    return { overall_valid: false, checks, diff: null };
+  }
+
+  const chainResult = await runVerification(evaluationId);
+  return {
+    overall_valid: chainResult.overall_valid,
+    checks: [...checks, ...chainResult.checks],
+    diff: chainResult.diff,
+  };
+}
+
+module.exports = { runVerification, verifyScorecard, verifyScorecardToken, getEvaluationBundle };
