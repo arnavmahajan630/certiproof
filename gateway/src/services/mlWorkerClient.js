@@ -107,6 +107,11 @@ async function ocrTranscribe(fileBuffer, filename, mimeType) {
   return JSON.parse(text);
 }
 
+async function embedAnswer(text) {
+  const raw = await postRaw("/embed", { text: text == null ? "" : String(text) });
+  return JSON.parse(raw);
+}
+
 module.exports = {
   MlWorkerError,
   zone1Score,
@@ -117,4 +122,5 @@ module.exports = {
   zone1ModelHash,
   zone2ModelHash,
   ocrTranscribe,
+  embedAnswer,
 };

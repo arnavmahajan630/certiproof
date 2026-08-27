@@ -28,6 +28,22 @@ async function submitAndEvaluate({ batchId, studentId, answerText, inputSource, 
   ).run(submissionId, batchId, studentId, answerText, inputHash, inputSource, answerSheetHash || null, submittedAt);
   auditChain.append("submit", submissionId, inputHash);
 
+  // Copy-case embedding — side channel. Must not affect grading or the audit chain.
+  try {
+    const embedded = await ml.embedAnswer(answerText);
+    db.prepare(
+      `INSERT INTO answer_embeddings (submission_id, embedding_json, embedder, created_at)
+       VALUES (?, ?, ?, ?)`
+    ).run(
+      submissionId,
+      JSON.stringify(embedded.embedding),
+      embedded.embedder || "minilm-l6-v2",
+      submittedAt
+    );
+  } catch (e) {
+    console.error("copy embed skipped:", e.message);
+  }
+
   // Step 2: Zone 1 scoring. reference_answer is optional -- Zone1Scorer.score() falls
   // back to criterion_text when it's absent, so rubrics without it are unaffected.
   const criteria = rubric.criteria.map((c) => ({

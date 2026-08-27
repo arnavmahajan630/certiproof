@@ -10,6 +10,7 @@ from app.ocr.gemini_client import transcribe as gemini_transcribe
 from app.zk import ezkl_pipeline as zk
 from app.zone1.encoder import MAX_CRITERIA, get_scorer
 from app.zone2 import infer as zone2_infer
+from app import copy_embed
 
 router = APIRouter()
 
@@ -47,6 +48,10 @@ class RecomputeCommitmentRequest(BaseModel):
     criterion_scores: list[float]
     rubric_weights: list[float]
     tag: str | None = None
+
+
+class EmbedRequest(BaseModel):
+    text: str
 
 
 def _validate_vec(name: str, v: list[float]):
@@ -145,6 +150,16 @@ def zone2_model_hash():
 @router.get("/zone1/model-hash")
 def zone1_model_hash():
     return {"zone1_model_hash": get_scorer().model_hash()}
+
+
+@router.post("/embed")
+def embed_text(req: EmbedRequest):
+    """MiniLM vector for copy-case detection. Independent of Zone 1 / EZKL."""
+    try:
+        embedding = copy_embed.embed(req.text if req.text is not None else "")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail={"error": "embed_failure", "detail": str(e)})
+    return {"embedding": embedding, "embedder": copy_embed.EMBEDDER_ID}
 
 
 @router.post("/ocr/transcribe")

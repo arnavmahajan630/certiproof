@@ -4,9 +4,10 @@ import LandingPage from "./pages/LandingPage.jsx";
 import Student from "./views/Student.jsx";
 import Teacher from "./views/Teacher.jsx";
 import Auditor from "./views/Auditor.jsx";
+import Investigator from "./views/Investigator.jsx";
 import "./App.css";
 
-const ROLE_LABEL = { student: "Student", teacher: "Teacher", auditor: "Auditor" };
+const ROLE_LABEL = { student: "Student", teacher: "Teacher", auditor: "Auditor", investigator: "Investigator" };
 
 function scorecardScanFromUrl() {
   const params = new URLSearchParams(window.location.search);
@@ -54,6 +55,7 @@ function App() {
         {view === "student" && <Student initialScan={scorecardScan} />}
         {view === "teacher" && <Teacher />}
         {view === "auditor" && <Auditor />}
+        {view === "investigator" && <Investigator />}
       </main>
     </div>
   );

@@ -16,6 +16,11 @@ services:
     environment:
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - GEMINI_MODEL=${GEMINI_MODEL:-gemini-3.5-flash}
+      # Keep Hub + MiniLM on the hf_cache named volume (not ~/.cache/torch, which
+      # is ephemeral in the container). Restart then loads from disk.
+      - HF_HOME=/home/appuser/.cache/huggingface
+      - HF_HUB_CACHE=/home/appuser/.cache/huggingface/hub
+      - SENTENCE_TRANSFORMERS_HOME=/home/appuser/.cache/huggingface/sentence_transformers
     volumes:
       # App source live from the host — Python edits, then `docker compose restart ml-worker`.
       - ./ml-worker/app:/app/app
@@ -26,8 +31,8 @@ services:
       # generated proofs are regenerated automatically on first startup if missing.
       - ./ml-worker/app/models/zone2_circuit:/app/app/models/zone2_circuit
       - ./ml-worker/app/models/proofs:/app/app/models/proofs
-      # Hugging Face model cache (bge-reranker-base, ~1.1GB, downloaded once) and
-      # EZKL's own SRS/range-check-table cache -- pure caches, no script touches these
+      # Hugging Face model cache (bge-reranker-base + MiniLM) and EZKL's own
+      # SRS/range-check-table cache -- pure caches, no script touches these
       # by host path, so named volumes are fine. Keyed to appuser's $HOME (see
       # ml-worker/Dockerfile -- the image runs as uid 1000, not root).
       - hf_cache:/home/appuser/.cache/huggingface

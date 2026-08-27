@@ -119,4 +119,9 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ evaluation_id: evaluationId, vector }),
     }),
+
+  // Investigator
+  listExams: () => req("/investigator/batches", { headers: withRole("investigator") }),
+  listCopyFlags: (batchId) =>
+    req(`/investigator/batches/${pathId(batchId)}/flags`, { headers: withRole("investigator") }),
 };

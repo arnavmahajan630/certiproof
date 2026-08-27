@@ -72,3 +72,11 @@ CREATE TABLE IF NOT EXISTS audit_chain (
   entry_hash TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
+
+-- Investigator copy-case overlay. Not on the ZK path; join submissions for batch/student.
+CREATE TABLE IF NOT EXISTS answer_embeddings (
+  submission_id TEXT PRIMARY KEY REFERENCES submissions(submission_id),
+  embedding_json TEXT NOT NULL,
+  embedder TEXT NOT NULL DEFAULT 'minilm-l6-v2',
+  created_at TEXT NOT NULL
+);

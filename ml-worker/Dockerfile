@@ -30,7 +30,9 @@ RUN groupadd -g ${APP_GID} appuser && useradd -m -u ${APP_UID} -g ${APP_GID} app
     # correctly owned -- a brand-new named volume's mount point otherwise defaults
     # to root:root, which appuser can't write into (Docker's volume "copy-up" only
     # preserves ownership of paths that already exist in the image).
-    && mkdir -p /home/appuser/.cache/huggingface /home/appuser/.ezkl \
+    && mkdir -p /home/appuser/.cache/huggingface/hub \
+                /home/appuser/.cache/huggingface/sentence_transformers \
+                /home/appuser/.ezkl \
     && chown -R appuser:appuser /home/appuser
 ENV HOME=/home/appuser
 USER appuser
@@ -40,6 +42,8 @@ EXPOSE 8001
 # First startup downloads BAAI/bge-reranker-base (~1.1GB) from Hugging Face and
 # builds the EZKL circuit for Zone 2 (settings->calibrate->compile->SRS->setup) --
 # both are cached to volumes in docker-compose.yml so this only happens once.
+# MiniLM (copy-case embedder) is lazy-loaded on first /embed and stored in the
+# same hf_cache volume.
 HEALTHCHECK --interval=10s --timeout=5s --start-period=240s --retries=30 \
   CMD python3 -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8001/health').status==200 else 1)"
 

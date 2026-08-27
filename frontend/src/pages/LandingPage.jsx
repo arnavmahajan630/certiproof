@@ -17,6 +17,12 @@ const ROLES = [
     title: "Auditor",
     description: "Independently verify any evaluation's proof and audit trail",
   },
+  {
+    id: "investigator",
+    icon: "🕵️",
+    title: "Investigator",
+    description: "Flag near-duplicate answers across students in an exam",
+  },
 ];
 
 export default function LandingPage({ onSelectRole }) {
