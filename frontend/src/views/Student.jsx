@@ -132,8 +132,8 @@ export default function Student({ initialScan }) {
                         <td>
                           {row.evaluation_id ? (
                             <>
-                              <span className={`score-pill ${scoreBand((row.display_score ?? row.final_score) || 0)}`}>
-                                {Math.round(row.display_score ?? row.final_score || 0)}/100
+                              <span className={`score-pill ${scoreBand(row.display_score ?? row.final_score ?? 0)}`}>
+                                {Math.round(row.display_score ?? row.final_score ?? 0)}/100
                               </span>
                               {row.modified_score != null && <div className="score-note">modified</div>}
                             </>
@@ -157,7 +157,7 @@ export default function Student({ initialScan }) {
                         {selected.modified_score != null ? "Modified marks" : "Evaluation result"}
                       </div>
                       <div className="score-hero" style={{ justifyContent: "center" }}>
-                        <span className="value">{Math.round(selected.display_score ?? selected.final_score || 0)}</span>
+                        <span className="value">{Math.round(selected.display_score ?? selected.final_score ?? 0)}</span>
                         <span className="of">/ 100</span>
                       </div>
                       {selected.modified_score != null && (

@@ -702,7 +702,7 @@ function DisputeForm({ evaluationId, teacherId, currentScore, onChanged }) {
     <details className="tech-details" style={{ marginTop: 16 }} open>
       <summary>Dispute this score</summary>
       <p className="muted" style={{ margin: "8px 0" }}>
-        Transfers this evaluation to Teacher 2 on the same review screen. The ZK-proven score and proof are not changed.
+
       </p>
       <form onSubmit={submit}>
         <div className="row">
