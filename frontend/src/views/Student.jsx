@@ -131,9 +131,12 @@ export default function Student({ initialScan }) {
                       >
                         <td>
                           {row.evaluation_id ? (
-                            <span className={`score-pill ${scoreBand(row.final_score || 0)}`}>
-                              {Math.round(row.final_score || 0)}/100
-                            </span>
+                            <>
+                              <span className={`score-pill ${scoreBand((row.display_score ?? row.final_score) || 0)}`}>
+                                {Math.round(row.display_score ?? row.final_score || 0)}/100
+                              </span>
+                              {row.modified_score != null && <div className="score-note">modified</div>}
+                            </>
                           ) : (
                             <span className="muted">Pending</span>
                           )}
@@ -150,11 +153,22 @@ export default function Student({ initialScan }) {
                 <div className="student-detail">
                   {selected.evaluation_id ? (
                     <div className="complete-banner">
-                      <div className="label">Evaluation result</div>
+                      <div className="label">
+                        {selected.modified_score != null ? "Modified marks" : "Evaluation result"}
+                      </div>
                       <div className="score-hero" style={{ justifyContent: "center" }}>
-                        <span className="value">{Math.round(selected.final_score || 0)}</span>
+                        <span className="value">{Math.round(selected.display_score ?? selected.final_score || 0)}</span>
                         <span className="of">/ 100</span>
                       </div>
+                      {selected.modified_score != null && (
+                        <p className="muted" style={{ margin: "0 0 8px" }}>
+                          Official modified marks from Teacher 2. ZK-proven score remains{" "}
+                          {Math.round(selected.zk_score ?? selected.final_score)}/100.
+                        </p>
+                      )}
+                      {selected.review_status === "pending_teacher2" && (
+                        <div className="status pending">Under review by Teacher 2</div>
+                      )}
                     </div>
                   ) : (
                     <div className="status pending">Submitted — evaluation not ready yet</div>
@@ -333,6 +347,12 @@ function VerifyScorecardPanel({ initialScan }) {
               <span className="value">{Math.round(card.final_score)}</span>
               <span className="of">/ 100</span>
             </div>
+          )}
+          {card?.modified_score != null && (
+            <p className="muted" style={{ textAlign: "center" }}>
+              Modified marks (Teacher 2): {Math.round(card.display_score ?? card.modified_score)}/100 — the
+              scorecard and ZK proof still attest to {Math.round(card.zk_score ?? card.final_score)}/100.
+            </p>
           )}
 
           {card && (

@@ -214,6 +214,35 @@ button.primary:hover:not(:disabled) { background: var(--primary-dark); border-co
   font-weight: 600;
   margin: 4px 0 12px;
 }
+.badge.warn {
+  border-color: var(--warn);
+  color: var(--warn);
+  background: var(--warn-tint);
+  margin: 0;
+}
+.badge.ok {
+  border-color: var(--ok);
+  color: var(--ok);
+  background: var(--ok-tint);
+  margin: 0;
+}
+
+.role-toggle {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.score-note {
+  font-size: 0.68rem;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.review-box {
+  margin-top: 12px;
+  padding-top: 4px;
+}
 
 /* ---------- Status / results ---------- */
 

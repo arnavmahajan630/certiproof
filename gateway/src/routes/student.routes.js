@@ -7,6 +7,7 @@ const db = require("../db/client");
 const evaluationPipeline = require("../services/evaluationPipeline");
 const verifyService = require("../services/verifyService");
 const scorecardService = require("../services/scorecardService");
+const gradeReview = require("../services/gradeReview");
 const { requireRole } = require("../middleware/roleAuth");
 const { normalizeId } = require("../services/hashing");
 
@@ -17,11 +18,17 @@ function studentFacingCard(evaluationId) {
   const bundle = verifyService.getEvaluationBundle(evaluationId);
   if (!bundle) return null;
   const { evaluation, submission } = bundle;
+  const dispute = db.prepare("SELECT * FROM disputes WHERE evaluation_id = ?").get(evaluationId);
+  const overlay = gradeReview.fromDispute(evaluation.final_score, dispute);
   return {
     evaluation_id: evaluation.evaluation_id,
     student_id: submission.student_id,
     batch_id: submission.batch_id,
     final_score: evaluation.final_score,
+    zk_score: overlay.zk_score,
+    modified_score: overlay.modified_score,
+    display_score: overlay.display_score,
+    review_status: overlay.review_status,
     submitted_at: submission.submitted_at,
     evaluated_at: evaluation.evaluated_at,
     scorecard_generated_at: evaluation.scorecard_generated_at,
@@ -84,15 +91,17 @@ router.get("/evaluations", requireRole("student"), (req, res) => {
          e.proof_status,
          e.evaluated_at,
          e.scorecard_generated_at,
-         e.criterion_scores_json
+         e.criterion_scores_json,
+         ${gradeReview.DISPUTE_JOIN}
        FROM submissions s
        LEFT JOIN evaluations e ON e.submission_id = s.submission_id
+       LEFT JOIN disputes d ON d.evaluation_id = e.evaluation_id
        WHERE s.student_id = ?
        ORDER BY s.submitted_at DESC`
     )
     .all(studentId);
 
-  res.json({ student_id: studentId, evaluations });
+  res.json({ student_id: studentId, evaluations: evaluations.map(gradeReview.attachToRow) });
 });
 
 // GET /student/evaluations/:evaluation_id/scorecard — download the PDF.

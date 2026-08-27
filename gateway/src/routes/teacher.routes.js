@@ -5,6 +5,7 @@ const db = require("../db/client");
 const ml = require("../services/mlWorkerClient");
 const auditChain = require("../services/auditChain");
 const evaluationPipeline = require("../services/evaluationPipeline");
+const gradeReview = require("../services/gradeReview");
 const { sha256Hex, sha256Buffer, newId, normalizeId } = require("../services/hashing");
 const { requireRole } = require("../middleware/roleAuth");
 
@@ -56,12 +57,15 @@ router.get("/batches/:batch_id/submissions", (req, res) => {
   const batchId = normalizeId(req.params.batch_id);
   const rows = db
     .prepare(
-      `SELECT s.*, e.evaluation_id, e.final_score, e.proof_status, e.criterion_scores_json, e.witness_hash
-       FROM submissions s LEFT JOIN evaluations e ON e.submission_id = s.submission_id
+      `SELECT s.*, e.evaluation_id, e.final_score, e.proof_status, e.criterion_scores_json, e.witness_hash,
+              ${gradeReview.DISPUTE_JOIN}
+       FROM submissions s
+       LEFT JOIN evaluations e ON e.submission_id = s.submission_id
+       LEFT JOIN disputes d ON d.evaluation_id = e.evaluation_id
        WHERE s.batch_id = ? ORDER BY s.submitted_at ASC`
     )
     .all(batchId);
-  res.json({ submissions: rows });
+  res.json({ submissions: rows.map(gradeReview.attachToRow) });
 });
 
 // POST /teacher/submissions/:batch_id/upload-answer-sheet — OCR ingestion (plan Part C).
@@ -136,6 +140,91 @@ router.post("/evaluations/:evaluation_id/override", (req, res) => {
   auditChain.append("override", overrideId, sha256Hex(String(overriddenScore)));
 
   res.status(201).json({ override_id: overrideId, evaluation_id, original_score: evaluation.final_score, overridden_score: overriddenScore, overridden_at: overriddenAt });
+});
+
+function parseOptionalScore(value, field) {
+  if (value == null || value === "") return { ok: true, score: null };
+  const score = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(score)) return { ok: false, error: field };
+  return { ok: true, score };
+}
+
+// POST /teacher/evaluations/:evaluation_id/dispute
+// Teacher 1 flags the ZK score. Does not mutate evaluations, proofs, or the audit chain.
+router.post("/evaluations/:evaluation_id/dispute", (req, res) => {
+  const { evaluation_id } = req.params;
+  const { reason, proposedScore } = req.body || {};
+  const evaluation = db.prepare("SELECT * FROM evaluations WHERE evaluation_id = ?").get(evaluation_id);
+  if (!evaluation) return res.status(404).json({ error: "evaluation_not_found" });
+
+  const trimmedReason = typeof reason === "string" ? reason.trim() : "";
+  if (!trimmedReason) return res.status(422).json({ error: "missing_reason", detail: "a dispute reason is required" });
+
+  const parsed = parseOptionalScore(proposedScore, "bad_proposed_score");
+  if (!parsed.ok) return res.status(422).json({ error: parsed.error });
+
+  const existing = db.prepare("SELECT * FROM disputes WHERE evaluation_id = ?").get(evaluation_id);
+  if (existing) {
+    const detail =
+      existing.status === "resolved"
+        ? "Teacher 2 already set the final grade for this evaluation"
+        : "This score is already transferred to Teacher 2";
+    return res.status(409).json({ error: "already_disputed", detail, ...gradeReview.fromDispute(evaluation.final_score, existing) });
+  }
+
+  const disputeId = newId("dispute");
+  const raisedAt = new Date().toISOString();
+  db.prepare(
+    `INSERT INTO disputes
+       (dispute_id, evaluation_id, raised_by, reason, proposed_score, status, assigned_to, raised_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(disputeId, evaluation_id, req.actorId, trimmedReason, parsed.score, "pending_teacher2", "teacher_2", raisedAt);
+
+  const dispute = db.prepare("SELECT * FROM disputes WHERE dispute_id = ?").get(disputeId);
+  res.status(201).json({
+    dispute_id: disputeId,
+    evaluation_id,
+    zk_score: evaluation.final_score,
+    ...gradeReview.fromDispute(evaluation.final_score, dispute),
+  });
+});
+
+// POST /teacher/evaluations/:evaluation_id/final-grade
+// Teacher 2 sets modified marks. Accepted as the displayed grade; ZK record is unchanged.
+router.post("/evaluations/:evaluation_id/final-grade", (req, res) => {
+  const { evaluation_id } = req.params;
+  const { finalScore, reason } = req.body || {};
+  const evaluation = db.prepare("SELECT * FROM evaluations WHERE evaluation_id = ?").get(evaluation_id);
+  if (!evaluation) return res.status(404).json({ error: "evaluation_not_found" });
+
+  const parsed = parseOptionalScore(finalScore, "bad_final_score");
+  if (!parsed.ok || parsed.score == null) {
+    return res.status(422).json({ error: "bad_final_score", detail: "finalScore must be a number" });
+  }
+
+  const dispute = db.prepare("SELECT * FROM disputes WHERE evaluation_id = ?").get(evaluation_id);
+  if (!dispute) {
+    return res.status(409).json({ error: "not_disputed", detail: "Teacher 1 must dispute this score before Teacher 2 can set a final grade" });
+  }
+  if (dispute.status === "resolved") {
+    return res.status(409).json({ error: "already_resolved", detail: "Teacher 2 has already set the final grade", ...gradeReview.fromDispute(evaluation.final_score, dispute) });
+  }
+
+  const resolvedAt = new Date().toISOString();
+  const teacher2Reason = typeof reason === "string" && reason.trim() ? reason.trim() : null;
+  db.prepare(
+    `UPDATE disputes
+     SET status = ?, teacher2_id = ?, teacher2_score = ?, teacher2_reason = ?, resolved_at = ?
+     WHERE dispute_id = ?`
+  ).run("resolved", req.actorId, parsed.score, teacher2Reason, resolvedAt, dispute.dispute_id);
+
+  const updated = db.prepare("SELECT * FROM disputes WHERE dispute_id = ?").get(dispute.dispute_id);
+  res.status(201).json({
+    dispute_id: updated.dispute_id,
+    evaluation_id,
+    zk_score: evaluation.final_score,
+    ...gradeReview.fromDispute(evaluation.final_score, updated),
+  });
 });
 
 module.exports = router;

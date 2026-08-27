@@ -46,6 +46,23 @@ CREATE TABLE IF NOT EXISTS overrides (
   overridden_at TEXT NOT NULL
 );
 
+-- Human review overlay. Never written into evaluations / proofs / the ZK audit
+-- payload of an evaluation — Teacher 1 disputes, Teacher 2 sets modified marks.
+CREATE TABLE IF NOT EXISTS disputes (
+  dispute_id TEXT PRIMARY KEY,
+  evaluation_id TEXT NOT NULL UNIQUE REFERENCES evaluations(evaluation_id),
+  raised_by TEXT NOT NULL,
+  reason TEXT,
+  proposed_score REAL,
+  status TEXT NOT NULL,                 -- 'pending_teacher2' | 'resolved'
+  assigned_to TEXT NOT NULL DEFAULT 'teacher_2',
+  teacher2_id TEXT,
+  teacher2_score REAL,
+  teacher2_reason TEXT,
+  raised_at TEXT NOT NULL,
+  resolved_at TEXT
+);
+
 CREATE TABLE IF NOT EXISTS audit_chain (
   entry_id INTEGER PRIMARY KEY AUTOINCREMENT,
   event_type TEXT NOT NULL,           -- 'certify' | 'submit' | 'ocr_transcribe' | 'witness_commit' | 'proof_generated' | 'scorecard_generated' | 'override' | 'verify'

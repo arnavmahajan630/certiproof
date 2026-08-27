@@ -67,6 +67,18 @@ export const api = {
       headers: withRole("teacher", actorId),
       body: JSON.stringify(payload),
     }),
+  disputeEvaluation: (evaluationId, payload, actorId) =>
+    req(`/teacher/evaluations/${pathId(evaluationId)}/dispute`, {
+      method: "POST",
+      headers: withRole("teacher", actorId),
+      body: JSON.stringify(payload),
+    }),
+  setFinalGrade: (evaluationId, payload, actorId) =>
+    req(`/teacher/evaluations/${pathId(evaluationId)}/final-grade`, {
+      method: "POST",
+      headers: withRole("teacher", actorId),
+      body: JSON.stringify(payload),
+    }),
 
   // Student
   submitAnswer: (payload) =>

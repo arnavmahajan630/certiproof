@@ -28,6 +28,7 @@ function scoreBand(score) {
 export default function Teacher() {
   const [teacherId, setTeacherId] = useState("ms_kamble");
   const [batchId, setBatchId] = useState("");
+  const [reviewerRole, setReviewerRole] = useState("teacher1");
 
   return (
     <div>
@@ -36,16 +37,41 @@ export default function Teacher() {
         Certify a rubric, grade submissions — typed or scanned — and review evaluations.
       </p>
 
-      <div className="row" style={{ marginBottom: 0 }}>
+      <div className="row" style={{ marginBottom: 0, alignItems: "flex-end" }}>
         <label style={{ minWidth: 220 }}>
           Certified / acting as (teacher id)
           <input type="text" value={teacherId} onChange={(e) => setTeacherId(e.target.value)} />
         </label>
+        <div className="role-toggle" role="group" aria-label="Reviewer role">
+          <button
+            type="button"
+            className={reviewerRole === "teacher1" ? "primary" : ""}
+            onClick={() => setReviewerRole("teacher1")}
+          >
+            Teacher 1
+          </button>
+          <button
+            type="button"
+            className={reviewerRole === "teacher2" ? "primary" : ""}
+            onClick={() => setReviewerRole("teacher2")}
+          >
+            Teacher 2
+          </button>
+        </div>
       </div>
+      <p className="muted" style={{ margin: "8px 0 16px", fontSize: "0.82rem" }}>
+        Same review screen for both. Teacher 1 may dispute a ZK score; that transfers it to Teacher 2,
+        who sets the official modified marks. The proof is never rewritten.
+      </p>
 
       <CertifyPanel teacherId={teacherId} onCertified={setBatchId} />
       <UploadSheetPanel teacherId={teacherId} batchId={batchId} setBatchId={setBatchId} />
-      <BatchReviewPanel teacherId={teacherId} batchId={batchId} setBatchId={setBatchId} />
+      <BatchReviewPanel
+        teacherId={teacherId}
+        batchId={batchId}
+        setBatchId={setBatchId}
+        reviewerRole={reviewerRole}
+      />
     </div>
   );
 }
@@ -342,21 +368,28 @@ function UploadSheetPanel({ teacherId, batchId, setBatchId }) {
   );
 }
 
-function BatchReviewPanel({ teacherId, batchId, setBatchId }) {
+function displayScore(row) {
+  if (row?.display_score != null) return row.display_score;
+  return row?.final_score;
+}
+
+function BatchReviewPanel({ teacherId, batchId, setBatchId, reviewerRole }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [submissions, setSubmissions] = useState(null);
   const [selectedId, setSelectedId] = useState(null);
   const [proofStatus, setProofStatus] = useState({});
 
-  const load = async (e) => {
-    e?.preventDefault();
+  const load = async (e, { keepSelection } = {}) => {
+    e?.preventDefault?.();
     if (!batchId) return;
     setLoading(true);
     setError(null);
-    setSubmissions(null);
-    setSelectedId(null);
-    setProofStatus({});
+    if (!keepSelection) {
+      setSubmissions(null);
+      setSelectedId(null);
+      setProofStatus({});
+    }
     try {
       const res = await api.listBatchSubmissions(batchId);
       setSubmissions(res.submissions || []);
@@ -382,7 +415,8 @@ function BatchReviewPanel({ teacherId, batchId, setBatchId }) {
   };
 
   const total = evaluated.length;
-  const avgScore = total > 0 ? Math.round(evaluated.reduce((s, e) => s + (e.final_score || 0), 0) / total) : 0;
+  const avgScore =
+    total > 0 ? Math.round(evaluated.reduce((s, e) => s + (displayScore(e) || 0), 0) / total) : 0;
   const students = new Set(evaluated.map((e) => e.student_id)).size;
 
   const selected = evaluated.find((e) => e.evaluation_id === selectedId);
@@ -392,7 +426,7 @@ function BatchReviewPanel({ teacherId, batchId, setBatchId }) {
   return (
     <section className="panel">
       <h2>Review Evaluations</h2>
-      <p className="muted">Every score, criterion breakdown, and proof status for a certified batch — real per-criterion data, never a sample or placeholder.</p>
+      <p className="muted">Every score, criterion breakdown, and proof status for a certified batch — real per-criterion data, never a sample or placeholder. Disputed scores stay on this screen for Teacher 2.</p>
       <form className="row" onSubmit={load}>
         <label style={{ flex: 1, minWidth: 260 }}>
           Batch ID
@@ -433,6 +467,7 @@ function BatchReviewPanel({ teacherId, batchId, setBatchId }) {
                       <th>Student</th>
                       <th>Source</th>
                       <th>Score</th>
+                      <th>Review</th>
                       <th>Submitted</th>
                     </tr>
                   </thead>
@@ -446,9 +481,15 @@ function BatchReviewPanel({ teacherId, batchId, setBatchId }) {
                         <td className="mono small">{s.student_id}</td>
                         <td className="muted">{s.input_source === "teacher_ocr" ? "OCR" : "typed"}</td>
                         <td>
-                          <span className={`score-pill ${scoreBand(s.final_score || 0)}`}>
-                            {Math.round(s.final_score || 0)}/100
+                          <span className={`score-pill ${scoreBand(displayScore(s) || 0)}`}>
+                            {Math.round(displayScore(s) || 0)}/100
                           </span>
+                          {s.modified_score != null && <div className="score-note">modified</div>}
+                        </td>
+                        <td>
+                          {s.review_status === "pending_teacher2" && <span className="badge warn">Teacher 2</span>}
+                          {s.review_status === "resolved" && <span className="badge ok">Modified</span>}
+                          {!s.review_status && <span className="muted">—</span>}
                         </td>
                         <td className="muted">{new Date(s.submitted_at).toLocaleString()}</td>
                       </tr>
@@ -464,9 +505,17 @@ function BatchReviewPanel({ teacherId, batchId, setBatchId }) {
               {selected && (
                 <div>
                   <div className="score-hero">
-                    <span className="value">{Math.round(selected.final_score || 0)}</span>
+                    <span className="value">{Math.round(displayScore(selected) || 0)}</span>
                     <span className="of">/ 100</span>
                   </div>
+                  {selected.modified_score != null && (
+                    <p className="muted" style={{ marginTop: -8, marginBottom: 12 }}>
+                      Modified marks (Teacher 2). ZK-proven score remains {Math.round(selected.zk_score ?? selected.final_score)}/100.
+                    </p>
+                  )}
+                  {selected.review_status === "pending_teacher2" && (
+                    <div className="status pending">Transferred to Teacher 2 — awaiting final grade</div>
+                  )}
 
                   {selectedProof === "checking" && (
                     <div className="status pending">
@@ -524,7 +573,12 @@ function BatchReviewPanel({ teacherId, batchId, setBatchId }) {
                     </>
                   )}
 
-                  <OverrideForm evaluationId={selected.evaluation_id} teacherId={teacherId} currentScore={selected.final_score} />
+                  <ReviewActions
+                    evaluation={selected}
+                    teacherId={teacherId}
+                    reviewerRole={reviewerRole}
+                    onChanged={() => load(undefined, { keepSelection: true })}
+                  />
                 </div>
               )}
             </div>
@@ -535,17 +589,93 @@ function BatchReviewPanel({ teacherId, batchId, setBatchId }) {
   );
 }
 
-function OverrideForm({ evaluationId, teacherId, currentScore }) {
+function ReviewActions({ evaluation, teacherId, reviewerRole, onChanged }) {
+  const review = evaluation.review;
+  const zkScore = evaluation.zk_score ?? evaluation.final_score;
+  const status = evaluation.review_status;
+
+  if (status === "resolved") {
+    return (
+      <div className="review-box">
+        <h3 style={{ fontSize: "0.85rem", margin: "16px 0 8px" }}>Modified marks</h3>
+        <p className="muted" style={{ margin: "0 0 8px" }}>
+          Teacher 2 set the official grade. The ZK proof still attests to {Number(zkScore).toFixed(1)}/100.
+        </p>
+        <dl>
+          <dt>ZK-proven score</dt>
+          <dd>{Number(zkScore).toFixed(1)}</dd>
+          <dt>Modified marks</dt>
+          <dd>{Number(evaluation.modified_score).toFixed(1)}</dd>
+          <dt>Teacher 2</dt>
+          <dd>{review?.teacher2_id || "teacher_2"}</dd>
+          {review?.teacher2_reason && (
+            <>
+              <dt>Reason</dt>
+              <dd>{review.teacher2_reason}</dd>
+            </>
+          )}
+        </dl>
+      </div>
+    );
+  }
+
+  if (status === "pending_teacher2" && reviewerRole !== "teacher2") {
+    return (
+      <div className="review-box">
+        <h3 style={{ fontSize: "0.85rem", margin: "16px 0 8px" }}>Awaiting Teacher 2</h3>
+        <p className="muted" style={{ margin: 0 }}>
+          Disputed by {review?.raised_by || "Teacher 1"}. Switch to Teacher 2 on this same screen to set the final grade.
+        </p>
+        {review?.reason && <p style={{ margin: "8px 0 0", fontSize: "0.85rem" }}>Reason: {review.reason}</p>}
+        {review?.proposed_score != null && (
+          <p className="muted" style={{ margin: "4px 0 0", fontSize: "0.82rem" }}>
+            Proposed marks: {Number(review.proposed_score).toFixed(1)}
+          </p>
+        )}
+      </div>
+    );
+  }
+
+  if (status === "pending_teacher2" && reviewerRole === "teacher2") {
+    return (
+      <FinalGradeForm
+        evaluationId={evaluation.evaluation_id}
+        teacherId={teacherId}
+        zkScore={zkScore}
+        proposedScore={review?.proposed_score}
+        disputeReason={review?.reason}
+        onChanged={onChanged}
+      />
+    );
+  }
+
+  if (reviewerRole === "teacher2") {
+    return (
+      <p className="muted" style={{ marginTop: 16 }}>
+        Teacher 2 only grades papers Teacher 1 has disputed. This evaluation has not been transferred yet.
+      </p>
+    );
+  }
+
+  return (
+    <DisputeForm
+      evaluationId={evaluation.evaluation_id}
+      teacherId={teacherId}
+      currentScore={zkScore}
+      onChanged={onChanged}
+    />
+  );
+}
+
+function DisputeForm({ evaluationId, teacherId, currentScore, onChanged }) {
   const [score, setScore] = useState(currentScore ?? "");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState(null);
   const [error, setError] = useState(null);
 
   useEffect(() => {
     setScore(currentScore ?? "");
     setReason("");
-    setResult(null);
     setError(null);
   }, [evaluationId, currentScore]);
 
@@ -554,8 +684,13 @@ function OverrideForm({ evaluationId, teacherId, currentScore }) {
     setBusy(true);
     setError(null);
     try {
-      const res = await api.overrideEvaluation(evaluationId, { overriddenScore: parseFloat(score), reason }, teacherId);
-      setResult(res);
+      const proposed = score === "" ? null : parseFloat(score);
+      await api.disputeEvaluation(
+        evaluationId,
+        { reason, proposedScore: Number.isFinite(proposed) ? proposed : null },
+        teacherId
+      );
+      await onChanged?.();
     } catch (err) {
       setError(err.message);
     } finally {
@@ -564,32 +699,86 @@ function OverrideForm({ evaluationId, teacherId, currentScore }) {
   };
 
   return (
-    <details className="tech-details" style={{ marginTop: 16 }}>
-      <summary>Override this score</summary>
+    <details className="tech-details" style={{ marginTop: 16 }} open>
+      <summary>Dispute this score</summary>
       <p className="muted" style={{ margin: "8px 0" }}>
-        Writes a new, separate record — the original evaluation and its proof are never modified.
+        Transfers this evaluation to Teacher 2 on the same review screen. The ZK-proven score and proof are not changed.
       </p>
       <form onSubmit={submit}>
         <div className="row">
-          <label style={{ width: 120 }}>
-            New score
+          <label style={{ width: 140 }}>
+            Proposed marks
             <input type="number" step="0.1" value={score} onChange={(e) => setScore(e.target.value)} />
           </label>
           <label style={{ flex: 1, minWidth: 200 }}>
             Reason
-            <input type="text" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="why this score changed" />
+            <input
+              type="text"
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="why Teacher 2 should review this"
+              required
+            />
           </label>
-          <button className="primary" type="submit" disabled={busy}>
-            {busy ? "Saving..." : "Save Override"}
+          <button className="primary" type="submit" disabled={busy || !reason.trim()}>
+            {busy ? "Transferring..." : "Dispute → Teacher 2"}
           </button>
         </div>
       </form>
       {error && <div className="status fail">✗ {error}</div>}
-      {result && (
-        <div className="status ok">
-          ✓ Override recorded: {result.original_score?.toFixed?.(1)} → {result.overridden_score?.toFixed?.(1)}
+    </details>
+  );
+}
+
+function FinalGradeForm({ evaluationId, teacherId, zkScore, proposedScore, disputeReason, onChanged }) {
+  const [score, setScore] = useState(proposedScore ?? zkScore ?? "");
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    setScore(proposedScore ?? zkScore ?? "");
+    setReason("");
+    setError(null);
+  }, [evaluationId, proposedScore, zkScore]);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await api.setFinalGrade(evaluationId, { finalScore: parseFloat(score), reason }, teacherId);
+      await onChanged?.();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <details className="tech-details" style={{ marginTop: 16 }} open>
+      <summary>Teacher 2 — set final grade</summary>
+      <p className="muted" style={{ margin: "8px 0" }}>
+        This becomes the displayed modified marks. The ZK-proven score stays {Number(zkScore).toFixed(1)}/100 and is still what `/verify` checks.
+      </p>
+      {disputeReason && <p style={{ margin: "0 0 8px", fontSize: "0.85rem" }}>Dispute reason: {disputeReason}</p>}
+      <form onSubmit={submit}>
+        <div className="row">
+          <label style={{ width: 140 }}>
+            Final marks
+            <input type="number" step="0.1" value={score} onChange={(e) => setScore(e.target.value)} required />
+          </label>
+          <label style={{ flex: 1, minWidth: 200 }}>
+            Reason
+            <input type="text" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="why these marks are accepted" />
+          </label>
+          <button className="primary" type="submit" disabled={busy || score === ""}>
+            {busy ? "Saving..." : "Accept as official grade"}
+          </button>
         </div>
-      )}
+      </form>
+      {error && <div className="status fail">✗ {error}</div>}
     </details>
   );
 }
